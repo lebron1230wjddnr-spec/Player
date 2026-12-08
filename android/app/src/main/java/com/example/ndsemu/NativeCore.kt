@@ -22,4 +22,11 @@ object NativeCore {
     external fun setKeys(mask: Int)
     external fun setTouch(down: Boolean, x: Int, y: Int)
     external fun status(): String
+
+    /** 세이브 파일 이름용 (게임코드_제목) */
+    external fun gameId(): String
+    /** loadRom 다음에 호출: 저장해 둔 세이브 넣기 */
+    external fun loadSave(data: ByteArray)
+    /** 세이브가 바뀌었으면 내용, 아니면 null */
+    external fun takeSaveIfDirty(): ByteArray?
 }

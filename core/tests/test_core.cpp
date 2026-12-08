@@ -472,6 +472,81 @@ static void testBitmapBgAndEngineB() {
     CHECK(emu.bottomScreen()[0] == GREEN);
 }
 
+static std::vector<uint8_t> makeBigRom() {
+    auto rom = makeRom({0xEAFFFFFE});
+    rom.resize(0x20000);
+    for (size_t i = 0x8000; i < rom.size(); ++i) rom[i] = uint8_t(i * 7 + (i >> 8));
+    return rom;
+}
+
+static void cardCommandRead(nds::Nds& emu, uint32_t addr) {
+    emu.bus9.write32(0x040001A8, 0xB7u | ((addr >> 24) << 8) | (((addr >> 16) & 0xFF) << 16) | (((addr >> 8) & 0xFF) << 24));
+    emu.bus9.write32(0x040001AC, addr & 0xFF);
+    emu.bus9.write32(0x040001A4, 0x80000000u | (1u << 24));      // 시작, 0x200바이트
+}
+
+static void testCardRead() {
+    std::printf("[테스트] 게임카드: 데이터 읽기 명령(B7)과 완료 인터럽트\n");
+    nds::Nds emu;
+    std::string err;
+    auto rom = makeBigRom();
+    CHECK(emu.loadRom(rom, err));
+    emu.bus9.write16(0x040001A0, 0xC000);                          // 카드 켜기 + 완료 IRQ 허용
+    cardCommandRead(emu, 0x9000);
+    CHECK(emu.bus9.read32(0x040001A4) & 0x00800000u);             // 데이터 준비됨
+    uint32_t first = emu.bus9.read32(0x04100010);
+    CHECK(first == (rom[0x9000] | (rom[0x9001] << 8) | (rom[0x9002] << 16) | (uint32_t(rom[0x9003]) << 24)));
+    for (int i = 1; i < 128; ++i) emu.bus9.read32(0x04100010);
+    CHECK(!(emu.bus9.read32(0x040001A4) & 0x80000000u));          // 끝
+    CHECK(emu.mem.io9.irqFlags & nds::IrqCardDone);
+}
+
+static void testCardDma() {
+    std::printf("[테스트] 게임카드: 카드 DMA로 자동 복사\n");
+    nds::Nds emu;
+    std::string err;
+    auto rom = makeBigRom();
+    CHECK(emu.loadRom(rom, err));
+    emu.bus9.write16(0x040001A0, 0x8000);
+    emu.bus9.write32(0x040000B0, 0x04100010);
+    emu.bus9.write32(0x040000B4, 0x02200000);
+    emu.bus9.write32(0x040000B8, 1 | (1u << 26) | (2u << 23) | (1u << 25) | (5u << 27) | 0x80000000u);
+    cardCommandRead(emu, 0x10000);
+    CHECK(!(emu.bus9.read32(0x040001A4) & 0x80000000u));          // DMA가 다 가져감
+    bool same = true;
+    for (int i = 0; i < 0x200; ++i) same &= emu.bus9.read8(0x02200000 + i) == rom[0x10000 + i];
+    CHECK(same);
+}
+
+static uint8_t spi(nds::Nds& emu, uint8_t v, bool last) {
+    emu.bus9.write16(0x040001A0, uint16_t(0x8000 | 0x2000 | (last ? 0 : 0x40)));
+    emu.bus9.write8(0x040001A2, v);
+    return emu.bus9.read8(0x040001A2);
+}
+
+static void testSaveEeprom() {
+    std::printf("[테스트] 세이브: EEPROM 종류 자동 판별, 쓰기/읽기, 파일로 내보내기\n");
+    nds::Nds emu;
+    spi(emu, 0x06, true);                                          // 쓰기 허용
+    const uint8_t cmd[] = {0x02, 0x00, 0x10};                      // 주소 2바이트 쓰기 명령
+    for (uint8_t b : cmd) spi(emu, b, false);
+    for (int i = 0; i < 8; ++i) spi(emu, uint8_t(0xA0 + i), i == 7);
+    CHECK(emu.mem.card.saveType == nds::Card::SaveType::Eeprom64K);
+    CHECK(emu.saveData().size() == 64 * 1024);
+    CHECK(emu.saveData()[0x10] == 0xA0 && emu.saveData()[0x17] == 0xA7);
+    CHECK(emu.saveDirty());
+    for (uint8_t b : {uint8_t(0x03), uint8_t(0x00), uint8_t(0x12)}) spi(emu, b, false);
+    CHECK(spi(emu, 0, false) == 0xA2);
+    CHECK(spi(emu, 0, true) == 0xA3);
+    // 파일에서 불러오기: 크기로 종류 결정
+    nds::Nds emu2;
+    std::vector<uint8_t> file(512 * 1024, 0x5A);
+    emu2.loadSave(file);
+    CHECK(emu2.mem.card.saveType == nds::Card::SaveType::Flash512K);
+    for (uint8_t b : {uint8_t(0x03), uint8_t(0x01), uint8_t(0x00), uint8_t(0x00)}) spi(emu2, b, false);
+    CHECK(spi(emu2, 0, true) == 0x5A);
+}
+
 int main() {
     testFillScreenRed();
     testFlags();
@@ -494,6 +569,9 @@ int main() {
     testSpritePriority();
     testBlendWindowBrightness();
     testBitmapBgAndEngineB();
+    testCardRead();
+    testCardDma();
+    testSaveEeprom();
     std::printf(failures ? "\n실패 %d건\n" : "\n모든 테스트 통과\n", failures);
     return failures ? 1 : 0;
 }

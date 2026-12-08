@@ -26,6 +26,11 @@ public:
     void setTouch(bool down, int x, int y);
 
     const RomInfo& info() const { return rom; }
+    // 세이브 파일: 앱이 시작할 때 loadSave, 주기적으로 saveDirty 확인 후 saveData를 파일로 저장
+    void loadSave(const std::vector<uint8_t>& data) { mem.card.loadSave(data); }
+    const std::vector<uint8_t>& saveData() const { return mem.card.save; }
+    bool saveDirty() const { return mem.card.saveDirty; }
+    void clearSaveDirty() { mem.card.saveDirty = false; }
     bool loaded() const { return isLoaded; }
     std::string status() const;                                 // 멈춘 이유 등
     const uint32_t* topScreen() const { return gpu.top; }
@@ -48,6 +53,7 @@ private:
     void runDma(bool arm9, int ch);               // DMA 1회 실행 (복사)
     void triggerDma(bool arm9, unsigned mode);    // 해당 시작 조건의 DMA 모두 실행
     void wireCallbacks();
+    void runCardDma();                            // 카드 데이터를 DMA로 가져가기
 };
 
 } // namespace nds

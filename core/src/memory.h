@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <functional>
 #include <vector>
+#include "card.h"
 #include "vram.h"
 
 namespace nds {
@@ -17,6 +18,7 @@ enum Irq : uint32_t {
     IrqTimer0 = 1u << 3,                                   // 타이머 n → 1u << (3+n)
     IrqDma0 = 1u << 8,                                     // DMA n → 1u << (8+n)
     IrqIpcSync = 1u << 16, IrqIpcSendEmpty = 1u << 17, IrqIpcRecvNotEmpty = 1u << 18,
+    IrqCardDone = 1u << 19,                                // 게임카드 전송 끝
 };
 
 struct Timer {
@@ -66,6 +68,11 @@ struct Memory {
     CpuIo io9, io7;
     // DMA를 '지금 바로' 실행해야 할 때 부르는 함수 (실제 복사는 버스를 가진 Nds가 수행)
     std::function<void(bool arm9, int ch)> startDma;
+    // 게임카드 전송이 시작됐을 때 (카드 DMA가 데이터를 가져가도록)
+    std::function<void()> cardStarted;
+
+    Card card;
+    void finishCardIfDone();      // 카드 전송이 끝났으면 IRQ
 
     // 화면·입력 공용 레지스터
     uint32_t dispcntA = 0, dispcntB = 0;
