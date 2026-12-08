@@ -26,18 +26,18 @@ void Card::writeRomCtrl(uint32_t v, uint32_t mask) {
     switch (command[0]) {
     case 0xB7:                                     // 데이터 읽기
     case 0x00:                                     // 헤더 읽기 (암호화 전 모드)
-        if (rom && !rom->empty()) {
+        if (rom && romSize) {
             if (command[0] == 0x00) addr = 0;
             else if (addr < 0x8000) addr = 0x8000 + (addr & 0x1FF);   // 보안 영역은 직접 못 읽음 (실제 동작)
             for (size_t i = 0; i < len; ++i) {
-                size_t p = (addr + i) % rom->size();
+                size_t p = (addr + i) % romSize;
                 if (command[0] == 0xB7) p = (addr & ~0xFFFu) + ((addr + i) & 0xFFF);  // 4KB 경계에서 감음
-                buffer[i] = p < rom->size() ? (*rom)[p] : 0xFF;
+                buffer[i] = p < romSize ? rom[p] : 0xFF;
             }
         }
         break;
     case 0xB8: case 0x90: {                        // 칩 ID
-        uint32_t id = chipId(rom ? rom->size() : 0);
+        uint32_t id = chipId(romSize);
         for (size_t i = 0; i < len; ++i) buffer[i] = uint8_t(id >> ((i & 3) * 8));
         break;
     }

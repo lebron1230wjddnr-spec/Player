@@ -79,7 +79,7 @@ nds-emu/
 cd nds-emu/core
 cmake -S . -B build && cmake --build build && ./build/core_tests
 ```
-→ `모든 테스트 통과`가 나오면 정상. (현재 31개 테스트: CPU 명령, 인터럽트, 모드 전환, 타이머, IPC, 나눗셈기, 고속 메모리, BIOS 압축 풀기, VRAM 뱅크, DMA, 2D 배경·스프라이트·효과, 게임카드 읽기, 세이브, 터치·펌웨어·시계, 사운드, 3D 등)
+→ `모든 테스트 통과`가 나오면 정상. (현재 32개 테스트: 파일 mmap 불러오기, CPU 명령, 인터럽트, 모드 전환, 타이머, IPC, 나눗셈기, 고속 메모리, BIOS 압축 풀기, VRAM 뱅크, DMA, 2D 배경·스프라이트·효과, 게임카드 읽기, 세이브, 터치·펌웨어·시계, 사운드, 3D 등)
 
 **안드로이드 앱**
 1. Android Studio에서 `nds-emu/android` 폴더 열기
@@ -111,6 +111,7 @@ cmake -S . -B build && cmake --build build && ./build/core_tests
 ## 8. 테스트 전략
 
 - 단위 테스트: `core/tests` — 명령 하나하나의 결과를 확인
+- 실제 게임 확인: `./build/run_rom 게임.nds 600 출력폴더` — 화면 없이 600프레임 실행, 1초마다 위/아래 화면을 PPM 그림으로 저장하고 속도(fps)·상태 출력. ROM은 본인 소유 파일만 사용, 저장소에 넣지 않음
 - 공개 테스트 ROM: 직접 만든 홈브루(devkitPro로 빌드) 및 공개된 CPU 테스트 ROM으로 정확성 확인 **[추측: 저장소에는 포함하지 않고 별도로 받아 사용]**
 - 참고 문서: GBATEK (DS 하드웨어 공개 문서)
 

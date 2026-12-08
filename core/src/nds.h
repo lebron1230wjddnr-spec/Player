@@ -20,7 +20,11 @@ enum Key : uint32_t {
 class Nds {
 public:
     Nds();
-    bool loadRom(std::vector<uint8_t> data, std::string& err);  // 사용자가 고른 파일
+    ~Nds();
+    bool loadRom(std::vector<uint8_t> data, std::string& err);  // 메모리에 있는 ROM (테스트용)
+    // 파일을 통째로 읽지 않고 운영체제에 '연결(mmap)'만 함 → 512MB 게임도 메모리를 거의 안 씀
+    bool loadRomFile(int fd, std::string& err);
+    bool loadRomPath(const std::string& path, std::string& err);
     void runFrame();                                            // 1/60초 분량 실행
     void setKeys(uint32_t pressedMask);
     void setTouch(bool down, int x, int y);
@@ -46,6 +50,12 @@ public:
 private:
     RomInfo rom;
     std::vector<uint8_t> romData;
+    const uint8_t* romPtr = nullptr;
+    size_t romSize = 0;
+    void* mapped = nullptr;
+    size_t mappedSize = 0;
+    void unmapRom();
+    bool finishLoad(std::string& err);
     bool isLoaded = false;
     int touchX = 0, touchY = 0;
     bool touchDown = false;

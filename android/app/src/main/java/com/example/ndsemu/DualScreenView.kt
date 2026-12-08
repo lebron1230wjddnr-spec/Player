@@ -14,8 +14,14 @@ import kotlin.math.min
  * - 세로(폰): 위/아래로 쌓기
  * - 가로(태블릿): 좌/우로 나란히  → 화면 비율에 맞춰 자동 선택
  * 아래 화면을 손가락으로 누르면 DS 좌표(0~255, 0~191)로 바꿔 터치로 전달.
+ * [mode]: 둘 다 / 위 화면만 / 아래 화면만 (기기 한 대에서 화면 고르기)
  */
 class DualScreenView(context: Context) : View(context) {
+    enum class Mode(val label: String) { BOTH("두 화면"), TOP("위 화면만"), BOTTOM("아래 화면만") }
+
+    var mode = Mode.BOTH
+        set(value) { field = value; layoutRects(width, height); invalidate() }
+
     private val top = Bitmap.createBitmap(NativeCore.WIDTH, NativeCore.HEIGHT, Bitmap.Config.ARGB_8888)
     private val bottom = Bitmap.createBitmap(NativeCore.WIDTH, NativeCore.HEIGHT, Bitmap.Config.ARGB_8888)
     private val topRect = Rect()
@@ -31,7 +37,21 @@ class DualScreenView(context: Context) : View(context) {
         postInvalidateOnAnimation()
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = layoutRects(w, h)
+
+    private fun layoutRects(w: Int, h: Int) {
+        if (w <= 0 || h <= 0) return
+        if (mode != Mode.BOTH) {
+            // 한 화면만: 그 화면을 최대한 크게, 다른 화면은 그리지 않음(빈 사각형)
+            val s = min(w / 256f, h / 192f)
+            val sw = (256 * s).toInt(); val sh = (192 * s).toInt()
+            val x0 = (w - sw) / 2; val y0 = (h - sh) / 2
+            val shown = if (mode == Mode.TOP) topRect else bottomRect
+            val hidden = if (mode == Mode.TOP) bottomRect else topRect
+            shown.set(x0, y0, x0 + sw, y0 + sh)
+            hidden.setEmpty()
+            return
+        }
         // 두 배치 중 화면이 더 크게 나오는 쪽을 고름 (폰 세로→위아래, 태블릿 가로→좌우)
         val sideScale = min(w / 512f, h / 192f)
         val stackScale = min(w / 256f, h / 384f)
@@ -53,12 +73,13 @@ class DualScreenView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(0xFF000000.toInt())
         synchronized(this) {
-            canvas.drawBitmap(top, null, topRect, paint)
-            canvas.drawBitmap(bottom, null, bottomRect, paint)
+            if (!topRect.isEmpty) canvas.drawBitmap(top, null, topRect, paint)
+            if (!bottomRect.isEmpty) canvas.drawBitmap(bottom, null, bottomRect, paint)
         }
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (bottomRect.isEmpty) return false   // 위 화면만 보일 때는 터치 없음
         val inside = bottomRect.contains(e.x.toInt(), e.y.toInt())
         val x = ((e.x - bottomRect.left) * 256 / bottomRect.width()).toInt().coerceIn(0, 255)
         val y = ((e.y - bottomRect.top) * 192 / bottomRect.height()).toInt().coerceIn(0, 191)

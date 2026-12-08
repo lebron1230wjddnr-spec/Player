@@ -95,6 +95,8 @@ void Arm::run(int n) {
     while (n-- > 0 && !halted) {
         if (sleeping && !io.pending()) return;   // 잠자는 중: 할 일 없음 → 바로 반환 (배터리 절약)
         step();
+        // 제자리 반복(B .)은 인터럽트 말고는 빠져나올 방법이 없음 → 이번 묶음의 남은 시간은 건너뜀
+        if (r[15] == curPc && !io.pending()) return;
     }
 }
 

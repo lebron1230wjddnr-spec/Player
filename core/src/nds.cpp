@@ -1,4 +1,8 @@
 #include "nds.h"
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace nds {
 
@@ -13,17 +17,57 @@ Nds::Nds() { wireCallbacks(); }
 void Nds::wireCallbacks() {
     mem.startDma = [this](bool arm9, int ch) { runDma(arm9, ch); };
     mem.cardStarted = [this] { runCardDma(); };
-    mem.card.rom = &romData;
+    mem.card.rom = romPtr;
+    mem.card.romSize = romSize;
     mem.sound.bus = &bus7;
     mem.gpu3d.vram = &mem.vram;
 }
 
+Nds::~Nds() { unmapRom(); }
+
+void Nds::unmapRom() {
+    if (mapped) munmap(mapped, mappedSize);
+    mapped = nullptr; mappedSize = 0;
+}
+
 bool Nds::loadRom(std::vector<uint8_t> data, std::string& err) {
     RomInfo info;
-    if (!parseRomHeader(data, info, err)) return false;
-    mem = Memory();          // 모든 메모리 초기화
-    rom = info;
+    if (!parseRomHeader(data.data(), data.size(), info, err)) return false;
+    isLoaded = false;
+    unmapRom();
     romData = std::move(data);
+    romPtr = romData.data(); romSize = romData.size();
+    rom = info;
+    return finishLoad(err);
+}
+
+bool Nds::loadRomFile(int fd, std::string& err) {
+    struct stat st{};
+    if (fstat(fd, &st) != 0 || st.st_size < 0x200) { err = "파일 크기를 읽을 수 없거나 너무 작습니다"; return false; }
+    size_t size = size_t(st.st_size);
+    void* p = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (p == MAP_FAILED) { err = "파일을 메모리에 연결하지 못했습니다(mmap)"; return false; }
+    RomInfo info;
+    if (!parseRomHeader(static_cast<const uint8_t*>(p), size, info, err)) { munmap(p, size); return false; }
+    isLoaded = false;
+    unmapRom();
+    romData.clear(); romData.shrink_to_fit();
+    mapped = p; mappedSize = size;
+    romPtr = static_cast<const uint8_t*>(p); romSize = size;
+    rom = info;
+    return finishLoad(err);
+}
+
+bool Nds::loadRomPath(const std::string& path, std::string& err) {
+    int fd = open(path.c_str(), O_RDONLY);
+    if (fd < 0) { err = "파일을 열 수 없습니다: " + path; return false; }
+    bool ok = loadRomFile(fd, err);
+    close(fd);                // mmap은 파일을 닫아도 유지됨
+    return ok;
+}
+
+bool Nds::finishLoad(std::string&) {
+    mem = Memory();          // 모든 메모리 초기화
     wireCallbacks();         // 세이브는 비워짐 → 앱이 loadRom 다음에 loadSave로 넣어 줌
     directBoot();
     isLoaded = true;
@@ -33,9 +77,9 @@ bool Nds::loadRom(std::vector<uint8_t> data, std::string& err) {
 // '직접 부팅(Direct Boot)': 원래는 BIOS+펌웨어가 하는 일을 에뮬레이터가 대신 함
 // → 닌텐도 BIOS/펌웨어 파일 없이도 시작 가능 (단, 일부 게임은 BIOS 함수가 필요해 나중에 HLE로 흉내)
 void Nds::directBoot() {
-    for (uint32_t i = 0; i < rom.arm9.size; ++i) bus9.write8(rom.arm9.ramAddress + i, romData[rom.arm9.romOffset + i]);
-    for (uint32_t i = 0; i < rom.arm7.size; ++i) bus7.write8(rom.arm7.ramAddress + i, romData[rom.arm7.romOffset + i]);
-    for (uint32_t i = 0; i < 0x170; ++i) bus9.write8(0x027FFE00 + i, romData[i]); // 헤더 사본 (게임이 참조)
+    for (uint32_t i = 0; i < rom.arm9.size; ++i) bus9.write8(rom.arm9.ramAddress + i, romPtr[rom.arm9.romOffset + i]);
+    for (uint32_t i = 0; i < rom.arm7.size; ++i) bus7.write8(rom.arm7.ramAddress + i, romPtr[rom.arm7.romOffset + i]);
+    for (uint32_t i = 0; i < 0x170; ++i) bus9.write8(0x027FFE00 + i, romPtr[i]); // 헤더 사본 (게임이 참조)
 
     arm9.reset(rom.arm9.entry);
     arm7.reset(rom.arm7.entry);
@@ -62,7 +106,10 @@ void Nds::runCpus(int arm7Cycles) {
     constexpr int kSlice = 32;
     while (arm7Cycles > 0) {
         int n = arm7Cycles < kSlice ? arm7Cycles : kSlice;
-        arm9.run(n * 2);                      // ARM9은 클럭이 2배
+        // ARM9 클럭은 ARM7의 2배지만, 실제로는 메모리 대기 때문에 명령 1개에 평균 2클럭 이상 걸림
+        // → 같은 시간에 실행하는 명령 수는 ARM7과 비슷 [근사치: 공개 에뮬레이터 측정 기준, 게임별 차이 있음]
+        // 명령 1개 = 1클럭으로 치면 실제 DS보다 2배 많이 실행해 휴대폰에서 매우 느려짐
+        arm9.run(n);
         arm7.run(n);
         mem.tickTimers(n);
         mem.sound.advance(n);

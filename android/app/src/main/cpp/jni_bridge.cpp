@@ -23,6 +23,15 @@ Java_com_example_ndsemu_NativeCore_loadRom(JNIEnv* env, jobject, jbyteArray data
     return emu().loadRom(std::move(buf), err) ? nullptr : env->NewStringUTF(err.c_str());
 }
 
+// 큰 ROM(수백 MB)용: 파일을 통째로 복사하지 않고 mmap으로 연결 → 메모리·시간 절약
+// fd는 호출한 쪽(Kotlin)이 닫음. mmap은 fd를 닫아도 유지됨
+JNIEXPORT jstring JNICALL
+Java_com_example_ndsemu_NativeCore_loadRomFd(JNIEnv* env, jobject, jint fd) {
+    std::string err;
+    std::lock_guard<std::mutex> g(gLock);
+    return emu().loadRomFile(fd, err) ? nullptr : env->NewStringUTF(err.c_str());
+}
+
 JNIEXPORT void JNICALL
 Java_com_example_ndsemu_NativeCore_runFrame(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> g(gLock);
