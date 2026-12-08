@@ -62,14 +62,12 @@ class RemoteScreenActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         screen = intent.getIntExtra(EXTRA_SCREEN, 1)
         screenView = RemoteScreenView(this) { down, x, y -> sendTouch(down, x, y) }
-        screenView.touchEnabled = screen == 1
         statusText = TextView(this).apply { setTextColor(Color.LTGRAY); setPadding(16, 8, 16, 8) }
 
         val swapButton = Button(this).apply {
             text = if (screen == 1) "위 화면 보기" else "아래 화면 보기"
             setOnClickListener {
                 screen = 1 - screen
-                screenView.touchEnabled = screen == 1
                 text = if (screen == 1) "위 화면 보기" else "아래 화면 보기"
                 send { it.writeByte(DualLink.MSG_WANT); it.writeByte(screen) }
             }
@@ -133,7 +131,7 @@ class RemoteScreenActivity : AppCompatActivity() {
                     }
                     val px = IntArray(DualLink.PIXELS)
                     DualLink.fromRgb565(raw, px)
-                    if (which == screen) screenView.submit(px)
+                    screenView.submit(which and 1, px)   // 본체가 정한 화면을 그대로 표시 (두 화면이면 위아래로)
                 }
             } catch (e: Exception) {
                 if (!closed) setStatus("연결 끊김 ${e.message ?: ""}")
@@ -243,37 +241,80 @@ class RemoteScreenActivity : AppCompatActivity() {
     }
 }
 
-/** 받은 화면 하나를 비율 유지해서 크게 그리는 뷰. 아래 화면일 때 터치 좌표를 DS 좌표(0~255, 0~191)로 바꿔 보냄 */
+/**
+ * 받은 화면을 그리는 뷰. 본체가 한 화면만 보내면 그 화면을 크게, 두 화면을 보내면 위아래(가로 화면이면 좌우)로.
+ * 아래 화면(화면 2)이 보일 때만 터치를 DS 좌표(0~255, 0~191)로 바꿔 보냄.
+ */
 class RemoteScreenView(context: Context, private val onTouch: (Boolean, Int, Int) -> Unit) : View(context) {
-    private val bitmap = Bitmap.createBitmap(DualLink.WIDTH, DualLink.HEIGHT, Bitmap.Config.ARGB_8888)
-    private val dst = Rect()
+    private val bitmaps = arrayOf(
+        Bitmap.createBitmap(DualLink.WIDTH, DualLink.HEIGHT, Bitmap.Config.ARGB_8888),
+        Bitmap.createBitmap(DualLink.WIDTH, DualLink.HEIGHT, Bitmap.Config.ARGB_8888),
+    )
+    private val lastSeen = LongArray(2)
+    private val rects = arrayOf(Rect(), Rect())
     private val paint = Paint().apply { isFilterBitmap = false }
-    var touchEnabled = true
+    private var showing = intArrayOf(1)          // 지금 보이는 화면들
 
-    fun submit(px: IntArray) {
-        synchronized(bitmap) { bitmap.setPixels(px, 0, DualLink.WIDTH, 0, 0, DualLink.WIDTH, DualLink.HEIGHT) }
+    fun submit(screen: Int, px: IntArray) {
+        synchronized(bitmaps) {
+            bitmaps[screen].setPixels(px, 0, DualLink.WIDTH, 0, 0, DualLink.WIDTH, DualLink.HEIGHT)
+            lastSeen[screen] = System.currentTimeMillis()
+        }
         postInvalidateOnAnimation()
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        val s = min(w / 256f, h / 192f)
-        val sw = (256 * s).toInt(); val sh = (192 * s).toInt()
-        val x0 = (w - sw) / 2; val y0 = (h - sh) / 2
-        dst.set(x0, y0, x0 + sw, y0 + sh)
+    /** 최근 3초 안에 받은 화면들 (정지 화면도 본체가 2초마다 다시 보내므로 3초면 충분) */
+    private fun currentScreens(): IntArray {
+        val now = System.currentTimeMillis()
+        val recent = (0..1).filter { now - lastSeen[it] < 3000 }
+        return when {
+            recent.size == 2 -> intArrayOf(0, 1)
+            recent.size == 1 -> intArrayOf(recent[0])
+            else -> intArrayOf(if (lastSeen[0] > lastSeen[1]) 0 else 1)
+        }
     }
+
+    private fun layoutFor(screens: IntArray) {
+        val w = width; val h = height
+        rects[0].setEmpty(); rects[1].setEmpty()
+        if (w <= 0 || h <= 0) return
+        if (screens.size == 1) {
+            val s = min(w / 256f, h / 192f)
+            val sw = (256 * s).toInt(); val sh = (192 * s).toInt()
+            rects[screens[0]].set((w - sw) / 2, (h - sh) / 2, (w - sw) / 2 + sw, (h - sh) / 2 + sh)
+        } else if (min(w / 512f, h / 192f) > min(w / 256f, h / 384f)) {      // 좌우가 더 크게 나오면 좌우
+            val s = min(w / 512f, h / 192f)
+            val sw = (256 * s).toInt(); val sh = (192 * s).toInt()
+            val x0 = (w - sw * 2) / 2; val y0 = (h - sh) / 2
+            rects[0].set(x0, y0, x0 + sw, y0 + sh); rects[1].set(x0 + sw, y0, x0 + sw * 2, y0 + sh)
+        } else {
+            val s = min(w / 256f, h / 384f)
+            val sw = (256 * s).toInt(); val sh = (192 * s).toInt()
+            val x0 = (w - sw) / 2; val y0 = (h - sh * 2) / 2
+            rects[0].set(x0, y0, x0 + sw, y0 + sh); rects[1].set(x0, y0 + sh, x0 + sw, y0 + sh * 2)
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = layoutFor(showing)
 
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(Color.BLACK)
-        synchronized(bitmap) { canvas.drawBitmap(bitmap, null, dst, paint) }
+        val screens = currentScreens()
+        if (!screens.contentEquals(showing) || rects[screens[0]].isEmpty) { showing = screens; layoutFor(screens) }
+        synchronized(bitmaps) {
+            for (sc in showing) canvas.drawBitmap(bitmaps[sc], null, rects[sc], paint)
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (!touchEnabled || dst.isEmpty) return false
+        val dst = rects[1]
+        if (dst.isEmpty) return false                 // 아래 화면이 안 보이면 터치 없음
+        val inside = dst.contains(e.x.toInt(), e.y.toInt())
         val x = ((e.x - dst.left) * 256 / dst.width()).toInt().coerceIn(0, 255)
         val y = ((e.y - dst.top) * 192 / dst.height()).toInt().coerceIn(0, 191)
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> onTouch(true, x, y)
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> onTouch(inside, x, y)
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> onTouch(false, 0, 0)
         }
         return true

@@ -1049,16 +1049,36 @@ class EmulatorActivity : AppCompatActivity() {
      */
     private fun showDualLinkDialog() {
         val host = me.magnum.melonds.ui.duallink.DualScreenHost
-        val message = android.widget.TextView(this).apply {
-            val pad = (20 * resources.displayMetrics.density).toInt()
-            setPadding(pad, pad, pad, 0)
-            text = host.statusText()
+        if (!host.running) host.screenMode = getSharedPreferences("dual_link", MODE_PRIVATE).getInt("screen_mode", host.MODE_CLIENT)
+        val modes = intArrayOf(host.MODE_CLIENT, host.MODE_TOP, host.MODE_BOTTOM, host.MODE_BOTH, host.MODE_AUTO)
+        val labels = modes.map { host.modeLabel(it) }.toTypedArray()
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val message = android.widget.TextView(this).apply { setPadding(pad, pad / 2, pad, 0) }
+        val list = android.widget.RadioGroup(this).apply { setPadding(pad, 0, pad, 0) }
+        modes.forEachIndexed { i, mode ->
+            list.addView(android.widget.RadioButton(this).apply {
+                id = android.view.View.generateViewId()
+                text = labels[i]
+                isChecked = host.screenMode == mode
+                setOnClickListener {
+                    host.screenMode = mode
+                    getSharedPreferences("dual_link", MODE_PRIVATE).edit().putInt("screen_mode", mode).apply()
+                    message.text = host.statusText()
+                }
+            })
         }
+        message.text = host.statusText()
         host.onStatusChanged = { status -> runOnUiThread { message.text = status } }
+        val content = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            addView(android.widget.TextView(context).apply { setPadding(pad, pad / 2, pad, 0); text = "보낼 화면 (게임 중에도 바꿀 수 있어요)" })
+            addView(list)
+            addView(message)
+        }
         AlertDialog.Builder(this)
             .setTitle(R.string.dual_link_host)
-            .setView(message)
-            .setPositiveButton(if (host.running) "끄기" else "켜기") { _, _ ->
+            .setView(android.widget.ScrollView(this).apply { addView(content) })
+            .setPositiveButton(if (host.running) "연결 끄기" else "연결 켜기") { _, _ ->
                 if (host.running) host.stop() else host.start(screenshotFrameBufferProvider.frameBuffer())
                 showDualLinkDialog()
             }
