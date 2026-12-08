@@ -56,6 +56,20 @@ Java_com_example_ndsemu_NativeCore_status(JNIEnv* env, jobject) {
     return env->NewStringUTF(s.c_str());
 }
 
+// 소리 꺼내기: 스테레오 short 배열(L R L R…)에 채우고, 채운 프레임 수를 돌려줌
+JNIEXPORT jint JNICALL
+Java_com_example_ndsemu_NativeCore_readAudio(JNIEnv* env, jobject, jshortArray out) {
+    jsize n = env->GetArrayLength(out);
+    std::vector<int16_t> buf(static_cast<size_t>(n));
+    size_t frames;
+    {
+        std::lock_guard<std::mutex> g(gLock);
+        frames = emu().readAudio(buf.data(), static_cast<size_t>(n / 2));
+    }
+    env->SetShortArrayRegion(out, 0, static_cast<jsize>(frames * 2), buf.data());
+    return static_cast<jint>(frames);
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_example_ndsemu_NativeCore_gameId(JNIEnv* env, jobject) {
     std::lock_guard<std::mutex> g(gLock);

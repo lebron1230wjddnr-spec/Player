@@ -611,6 +611,52 @@ static void testRtc() {
     CHECK(got[4] & 0x40);                                     // 오후
 }
 
+static void testSoundPcmAndPsg() {
+    std::printf("[테스트] 사운드: PCM16 한 번 재생, 사각파(PSG), ADPCM\n");
+    nds::Nds emu;
+    const int16_t pcm[4] = {1000, 2000, 3000, 4000};
+    for (int i = 0; i < 4; ++i) emu.bus7.write16(0x02300000 + i * 2, uint16_t(pcm[i]));
+    emu.bus7.write16(0x04000500, 0x807F);                         // 사운드 켜기, 최대 볼륨
+    emu.bus7.write32(0x04000404, 0x02300000);                     // 채널0 소스
+    emu.bus7.write16(0x04000408, uint16_t(0x10000 - 512));        // 출력 1샘플마다 소스 1샘플
+    emu.bus7.write32(0x0400040C, 2);                              // 길이 2워드 = 4샘플
+    emu.bus7.write32(0x04000400, 127 | (64u << 16) | (2u << 27) | (1u << 29) | 0x80000000u);
+    emu.mem.sound.advance(1024 * 6);
+    int16_t out[12] = {};
+    CHECK(emu.readAudio(out, 6) == 6);
+    std::printf("  오른쪽: %d %d %d %d %d\n", out[1], out[3], out[5], out[7], out[9]);
+    CHECK(out[1] > 0 && out[3] > out[1] && out[5] > out[3] && out[7] > out[5]);
+    CHECK(out[9] == 0);                                            // 끝나면 조용
+    CHECK(!(emu.bus7.read32(0x04000400) & 0x80000000u));          // 한 번 재생 → 자동 정지
+
+    // 사각파: 채널 8, 듀티 50% → 4칸 +, 4칸 -
+    emu.bus7.write16(0x04000488, uint16_t(0x10000 - 512));
+    emu.bus7.write32(0x04000480, 127 | (64u << 16) | (3u << 24) | (3u << 29) | 0x80000000u);
+    emu.mem.sound.advance(1024 * 8);
+    int16_t sq[16] = {};
+    CHECK(emu.readAudio(sq, 8) == 8);
+    int pos = 0, neg = 0;
+    for (int i = 0; i < 8; ++i) (sq[i * 2 + 1] > 0 ? pos : neg)++;
+    CHECK(pos == 4 && neg == 4);
+    emu.bus7.write32(0x04000480, 0);
+
+    // ADPCM: 시작값 0, 니블 7(크게 증가)이 반복 → 값이 계속 커져야 함
+    emu.bus7.write32(0x02310000, 0x00000000);                     // 헤더: 값 0, 단계 0
+    for (int i = 0; i < 8; ++i) emu.bus7.write32(0x02310004 + i * 4, 0x77777777);
+    emu.bus7.write32(0x04000414, 0x02310000);
+    emu.bus7.write16(0x04000418, uint16_t(0x10000 - 512));
+    emu.bus7.write32(0x0400041C, 8);
+    emu.bus7.write32(0x04000410, 127 | (64u << 16) | (2u << 27) | (2u << 29) | 0x80000000u);
+    int prev = -1; bool rising = true;
+    for (int i = 0; i < 10; ++i) {
+        emu.mem.sound.advance(1024);
+        int v = emu.mem.sound.ch[1].sample;
+        rising &= v > prev; prev = v;
+    }
+    CHECK(rising);
+    CHECK(emu.mem.sound.ch[1].adpcmIndex == 80);                   // 매번 +8
+}
+
 int main() {
     testFillScreenRed();
     testFlags();
@@ -638,6 +684,7 @@ int main() {
     testSaveEeprom();
     testTouchAndFirmware();
     testRtc();
+    testSoundPcmAndPsg();
     std::printf(failures ? "\n실패 %d건\n" : "\n모든 테스트 통과\n", failures);
     return failures ? 1 : 0;
 }

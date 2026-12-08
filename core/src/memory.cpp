@@ -127,6 +127,7 @@ void Memory::updateSqrt() {
 // ─────────────── I/O 읽기 ───────────────
 uint32_t Memory::ioRead32(uint32_t a, bool arm9) {
     CpuIo& io = arm9 ? io9 : io7;
+    if (!arm9 && a >= 0x04000400 && a < 0x04000500) return sound.readReg(a);   // 사운드 채널
     switch (a) {
     case 0x04000000: return arm9 ? dispcntA : 0;
     case 0x04000004: return io.dispstat | (uint32_t(vcount) << 16);
@@ -140,6 +141,7 @@ uint32_t Memory::ioRead32(uint32_t a, bool arm9) {
     case 0x04000130: return keyinput;
     case 0x04000134: return arm9 ? 0 : (uint32_t(extkeyin) << 16);
     case 0x04000138: return arm9 ? 0 : rtc.reg;
+    case 0x04000500: case 0x04000504: return arm9 ? 0 : sound.readReg(a);
     case 0x040001C0: return arm9 ? 0 : (spi.cnt & ~0x80u) | (uint32_t(spi.data) << 16);   // bit7 '바쁨'은 항상 0
     case 0x04000180: {                                               // IPCSYNC: 상대 출력이 내 입력
         CpuIo& other = arm9 ? io7 : io9;
@@ -201,6 +203,7 @@ uint32_t Memory::ioRead32(uint32_t a, bool arm9) {
 // ─────────────── I/O 쓰기 ───────────────
 void Memory::ioWrite32(uint32_t a, uint32_t v, uint32_t mask, bool arm9) {
     CpuIo& io = arm9 ? io9 : io7;
+    if (!arm9 && a >= 0x04000400 && a < 0x04000500) { sound.writeReg(a, v, mask); return; }
     CpuIo& other = arm9 ? io7 : io9;
     switch (a) {
     case 0x04000000: if (arm9) dispcntA = merge(dispcntA, v, mask); return;
@@ -219,6 +222,7 @@ void Memory::ioWrite32(uint32_t a, uint32_t v, uint32_t mask, bool arm9) {
         writeDmaCnt(arm9, int((a - 0x040000B8) / 12), v, mask); return;
     case 0x04000130: case 0x04000134: return;                        // 버튼 상태는 읽기 전용
     case 0x04000138: if (!arm9 && (mask & 0xFFFF)) rtc.write(uint16_t(merge(rtc.reg, v, mask))); return;
+    case 0x04000500: case 0x04000504: if (!arm9) sound.writeReg(a, v, mask); return;
     case 0x040001C0:
         if (arm9) break;
         if (mask & 0xFFFF) spi.writeCnt(uint16_t(v), uint16_t(mask));
