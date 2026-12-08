@@ -158,6 +158,10 @@ uint32_t Memory::ioRead32(uint32_t a, bool arm9) {
         return io.lastRecv;
     }
     }
+    if (arm9 && (a & 0xFFFFEFFF) >= 0x04000008 && (a & 0xFFFFEFFF) < 0x04000070) {   // 2D 엔진 레지스터
+        int e = (a >> 12) & 1; uint32_t off = a & 0x7F;
+        return gpuRegs[e][off] | (gpuRegs[e][off + 1] << 8) | (gpuRegs[e][off + 2] << 16) | (uint32_t(gpuRegs[e][off + 3]) << 24);
+    }
     if (arm9) {
         switch (a) {
         case 0x04000280: return divCnt;
@@ -228,6 +232,14 @@ void Memory::ioWrite32(uint32_t a, uint32_t v, uint32_t mask, bool arm9) {
     case 0x04000214: io.irqFlags &= ~(v & mask); return;             // IF: 1을 쓰면 '처리 완료'로 지움
     case 0x04000300:
         if (!arm9 && (mask & 0xFF00) && ((v >> 8) & 0xC0) == 0x80) io.haltRequest = true; // ARM7 HALTCNT
+        return;
+    }
+    if (arm9 && (a & 0xFFFFEFFF) >= 0x04000008 && (a & 0xFFFFEFFF) < 0x04000070) {   // 2D 엔진 레지스터
+        int e = (a >> 12) & 1; uint32_t off = a & 0x7F;
+        for (int i = 0; i < 4; ++i)
+            if (mask & (0xFFu << (8 * i))) gpuRegs[e][off + i] = uint8_t(v >> (8 * i));
+        if (off >= 0x28 && off < 0x30) affineDirty[e][0] = true;      // BG2X/BG2Y
+        if (off >= 0x38 && off < 0x40) affineDirty[e][1] = true;      // BG3X/BG3Y
         return;
     }
     if (arm9) {

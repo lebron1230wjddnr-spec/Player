@@ -42,6 +42,7 @@ static void testFillScreenRed() {
     CHECK(emu.loadRom(makeRom(code), err));
     CHECK(emu.info().title == "TEST ROM");
     emu.runFrame();
+    emu.runFrame();   // 화면은 한 줄씩 그려지므로, 채우기가 끝난 뒤 한 프레임 더
     std::printf("  상태: %s\n", emu.status().c_str());
     CHECK(!emu.arm9.halted && !emu.arm7.halted);
     CHECK(emu.arm9.r[4] == 0);
@@ -387,6 +388,90 @@ static void testDma() {
     CHECK(emu.bus9.read32(0x040000D0) & 0x80000000u);        // 반복 DMA는 켜진 채 유지
 }
 
+// 2D 엔진 테스트 공통 준비: 엔진A 일반 모드, VRAM A=배경, B=스프라이트, 색 지정
+static void setup2d(nds::Nds& emu, uint32_t dispcnt) {
+    emu.bus9.write8(0x04000240, 0x81);                        // 뱅크 A → 엔진A 배경 (0x06000000)
+    emu.bus9.write8(0x04000241, 0x82);                        // 뱅크 B → 엔진A 스프라이트 (0x06400000)
+    emu.bus9.write32(0x04000000, dispcnt);
+    emu.bus9.write16(0x05000000, 0x7C00);                     // 배경색(backdrop) = 파랑
+    emu.bus9.write16(0x05000002, 0x001F);                     // BG 팔레트 1 = 빨강
+    emu.bus9.write16(0x05000204, 0x03E0);                     // OBJ 팔레트 2 = 초록
+    for (int i = 0; i < 32; i += 2) emu.bus9.write16(0x06004020 + i, 0x1111);  // 타일 1: 모두 색 1
+    emu.bus9.write16(0x06000000, 1);                          // 맵 (0,0) = 타일 1
+    for (int i = 0; i < 32; i += 2) emu.bus9.write16(0x06400000 + i, 0x2222); // OBJ 타일 0: 모두 색 2
+}
+
+static const uint32_t RED = 0xFFFF0000u, BLUE = 0xFF0000FFu, GREEN = 0xFF00FF00u;
+
+static void testTextBgAndScroll() {
+    std::printf("[테스트] 2D: 타일 배경과 가로 스크롤\n");
+    nds::Nds emu;
+    setup2d(emu, 0x10000 | 0x100);                            // 일반 모드, BG0 켜기
+    emu.bus9.write16(0x04000008, 1 << 2);                     // BG0: 타일 데이터 0x4000
+    emu.gpu.renderLine(0);
+    const uint32_t* t = emu.topScreen();
+    CHECK(t[0] == RED && t[7] == RED);
+    CHECK(t[8] == BLUE);                                      // 타일 밖 = 배경색
+    emu.bus9.write16(0x04000010, 4);                          // 가로 스크롤 4픽셀
+    emu.gpu.renderLine(0);
+    CHECK(t[3] == RED && t[4] == BLUE);
+}
+
+static void testSpritePriority() {
+    std::printf("[테스트] 2D: 스프라이트와 우선순위\n");
+    nds::Nds emu;
+    setup2d(emu, 0x10000 | 0x100 | 0x1000 | 0x10);            // BG0 + OBJ, 1D 매핑
+    emu.bus9.write16(0x04000008, 1 << 2);
+    emu.bus9.write16(0x07000000, 0);                          // OBJ0: y=0, 8x8, 16색
+    emu.bus9.write16(0x07000002, 4);                          // x=4
+    emu.bus9.write16(0x07000004, 0);                          // 타일 0, 우선순위 0
+    for (int i = 1; i < 128; ++i) emu.bus9.write16(0x07000000 + i * 8, 0x0200); // 나머지 숨김
+    emu.gpu.renderLine(0);
+    const uint32_t* t = emu.topScreen();
+    CHECK(t[0] == RED && t[4] == GREEN && t[11] == GREEN && t[12] == BLUE);
+    emu.bus9.write16(0x07000004, 2 << 10);                    // OBJ 우선순위 2 (BG0는 0) → BG가 위
+    emu.gpu.renderLine(0);
+    CHECK(t[4] == RED && t[8] == GREEN);
+}
+
+static void testBlendWindowBrightness() {
+    std::printf("[테스트] 2D: 반투명, 창, 마스터 밝기\n");
+    nds::Nds emu;
+    setup2d(emu, 0x10000 | 0x100);
+    emu.bus9.write16(0x04000008, 1 << 2);
+    emu.bus9.write16(0x04000050, 0x0001 | (1 << 6) | (1 << 13));   // BG0 + 배경색을 반반 섞기
+    emu.bus9.write16(0x04000052, 8 | (8 << 8));
+    emu.gpu.renderLine(0);
+    const uint32_t* t = emu.topScreen();
+    CHECK(t[0] == nds::Gpu::rgb555ToArgb(15 | (15 << 10)));  // 빨강 절반 + 파랑 절반
+    emu.bus9.write16(0x04000050, 0);
+    emu.bus9.write32(0x04000000, 0x10000 | 0x100 | (1 << 13)); // 창0 켜기
+    emu.bus9.write16(0x04000040, (0 << 8) | 2);                // 창0: x 0~1
+    emu.bus9.write16(0x04000044, (0 << 8) | 192);
+    emu.bus9.write16(0x04000048, 0);                           // 창 안: 아무 층도 안 보임
+    emu.bus9.write16(0x0400004A, 0x3F);                        // 창 밖: 모두 보임
+    emu.gpu.renderLine(0);
+    CHECK(t[0] == BLUE && t[1] == BLUE && t[2] == RED);
+    emu.bus9.write16(0x0400006C, (2 << 14) | 16);              // 마스터 밝기: 완전히 어둡게
+    emu.gpu.renderLine(0);
+    CHECK(t[2] == 0xFF000000u);
+}
+
+static void testBitmapBgAndEngineB() {
+    std::printf("[테스트] 2D: 직접색 비트맵 BG, 엔진B(아래 화면)\n");
+    nds::Nds emu;
+    setup2d(emu, 0x10000 | 3 | 0x800);                        // 모드 3, BG3(확장) 켜기
+    emu.bus9.write16(0x0400000E, 0x4084);                     // BG3: 직접색 비트맵 256×256
+    emu.bus9.write16(0x04000030, 0x100);                      // 확대 1배 (PA)
+    emu.bus9.write16(0x04000036, 0x100);                      // (PD)
+    emu.bus9.write16(0x06000002, 0x801F);                     // (1,0) 빨강, bit15 = 보임
+    emu.bus9.write32(0x04001000, 0x10000);                    // 엔진B 일반 모드
+    emu.bus9.write16(0x05000400, 0x03E0);                     // 엔진B 배경색 = 초록
+    emu.gpu.renderLine(0);
+    CHECK(emu.topScreen()[1] == RED && emu.topScreen()[0] == BLUE);
+    CHECK(emu.bottomScreen()[0] == GREEN);
+}
+
 int main() {
     testFillScreenRed();
     testFlags();
@@ -405,6 +490,10 @@ int main() {
     testVramBanks();
     testSharedWram();
     testDma();
+    testTextBgAndScroll();
+    testSpritePriority();
+    testBlendWindowBrightness();
+    testBitmapBgAndEngineB();
     std::printf(failures ? "\n실패 %d건\n" : "\n모든 테스트 통과\n", failures);
     return failures ? 1 : 0;
 }
