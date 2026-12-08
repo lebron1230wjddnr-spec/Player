@@ -26,13 +26,17 @@ void Card::writeRomCtrl(uint32_t v, uint32_t mask) {
     switch (command[0]) {
     case 0xB7:                                     // 데이터 읽기
     case 0x00:                                     // 헤더 읽기 (암호화 전 모드)
-        if (rom && romSize) {
+        if (readRom && romSize) {
             if (command[0] == 0x00) addr = 0;
             else if (addr < 0x8000) addr = 0x8000 + (addr & 0x1FF);   // 보안 영역은 직접 못 읽음 (실제 동작)
-            for (size_t i = 0; i < len; ++i) {
-                size_t p = (addr + i) % romSize;
-                if (command[0] == 0xB7) p = (addr & ~0xFFFu) + ((addr + i) & 0xFFF);  // 4KB 경계에서 감음
-                buffer[i] = p < romSize ? rom[p] : 0xFF;
+            // B7은 4KB 경계에서 같은 블록의 처음으로 감음 → 최대 몇 조각으로 나눠 읽음
+            size_t i = 0;
+            while (i < len) {
+                size_t p = command[0] == 0xB7 ? (addr & ~0xFFFu) + ((addr + i) & 0xFFF) : (addr + i) % romSize;
+                size_t n = len - i;
+                if (command[0] == 0xB7) n = std::min(n, size_t(0x1000 - ((addr + i) & 0xFFF)));
+                if (p < romSize) readRom(p, &buffer[i], std::min(n, romSize - p));   // 파일 끝 넘어서는 0xFF 그대로
+                i += n;
             }
         }
         break;

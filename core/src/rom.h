@@ -21,5 +21,7 @@ struct RomInfo {
 
 // 성공하면 true. 실패하면 err에 한국어 이유
 bool parseRomHeader(const uint8_t* rom, size_t size, RomInfo& out, std::string& err);
+// 헤더 부분(headerLen ≥ 0x200)만 있을 때: 범위 검사는 전체 파일 크기(fileSize)로
+bool parseRomHeaderSized(const uint8_t* header, size_t headerLen, size_t fileSize, RomInfo& out, std::string& err);
 
 } // namespace nds

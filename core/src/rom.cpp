@@ -14,7 +14,11 @@ static std::string cleanText(const uint8_t* b, size_t o, size_t n) {
 static bool inMainRam(uint32_t a, uint32_t size) { return a >= 0x02000000 && uint64_t(a) + size <= 0x02400000; }
 
 bool parseRomHeader(const uint8_t* rom, size_t romSize, RomInfo& out, std::string& err) {
-    if (romSize < 0x200) { err = "파일이 너무 작습니다 (DS 헤더 512바이트보다 작음)"; return false; }
+    return parseRomHeaderSized(rom, romSize, romSize, out, err);
+}
+
+bool parseRomHeaderSized(const uint8_t* rom, size_t headerLen, size_t romSize, RomInfo& out, std::string& err) {
+    if (headerLen < 0x200 || romSize < 0x200) { err = "파일이 너무 작습니다 (DS 헤더 512바이트보다 작음)"; return false; }
     out.title = cleanText(rom, 0x000, 12);
     out.gameCode = cleanText(rom, 0x00C, 4);
     auto load = [&](size_t o, CpuImage& c) {

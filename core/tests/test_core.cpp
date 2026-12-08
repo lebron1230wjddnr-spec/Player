@@ -503,7 +503,7 @@ static void testCardRead() {
 }
 
 static void testRomFromFile() {
-    std::printf("[테스트] 파일에서 ROM 불러오기(mmap): 복사 없이 연결 + 카드 읽기\n");
+    std::printf("[테스트] 파일에서 ROM 불러오기: 필요한 부분만 읽기 + 카드 읽기\n");
     auto rom = makeBigRom();
     const char* path = "/tmp/ndsemu_test_rom.nds";
     FILE* f = std::fopen(path, "wb");

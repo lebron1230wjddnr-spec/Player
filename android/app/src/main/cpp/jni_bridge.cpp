@@ -2,16 +2,67 @@
 // Kotlin의 NativeCore.xxx() 호출 → 여기 함수 → nds::Nds 코어
 #include <jni.h>
 #include <cctype>
+#include <csignal>
+#include <cstring>
+#include <fcntl.h>
 #include <mutex>
+#include <unistd.h>
 #include <vector>
 #include "nds.h"
 
 static nds::Nds* gEmu = nullptr;
+
+// ───────────── 꺼짐(크래시) 기록 ─────────────
+// 앱이 C++ 쪽 오류로 갑자기 꺼지면, 그 순간의 정보를 파일에 남김 → 다음 실행 때 화면에 보여 줌
+// (사용자가 logcat 없이도 원인을 알려 줄 수 있게)
+static int gCrashFd = -1;
+static volatile const char* gPhase = "시작 전";
+static struct sigaction gOldActions[32];
+
+static void putStr(const char* s) { if (gCrashFd >= 0) { ssize_t r = write(gCrashFd, s, strlen(s)); (void)r; } }
+static void putHex(uint64_t v) {
+    char b[19] = "0x"; for (int i = 0; i < 16; ++i) b[2 + i] = "0123456789ABCDEF"[(v >> ((15 - i) * 4)) & 15];
+    b[18] = 0; putStr(b);
+}
+
+static void crashHandler(int sig, siginfo_t* info, void* ctx) {
+    putStr("네이티브 오류로 종료됨\n신호: ");
+    putStr(sig == SIGSEGV ? "SIGSEGV(잘못된 메모리 접근)" : sig == SIGBUS ? "SIGBUS(파일/메모리 읽기 실패)" :
+           sig == SIGABRT ? "SIGABRT(강제 중단)" : sig == SIGILL ? "SIGILL" : sig == SIGFPE ? "SIGFPE(0으로 나눔 등)" : "기타");
+    putStr("\n주소: "); putHex(uint64_t(uintptr_t(info ? info->si_addr : nullptr)));
+    putStr("\n단계: "); putStr(const_cast<const char*>(gPhase));
+    if (gEmu) {
+        putStr("\n게임: "); putStr(gEmu->info().gameCode.c_str());
+        putStr("\nARM9 PC: "); putHex(gEmu->arm9.curPc);
+        putStr("  ARM7 PC: "); putHex(gEmu->arm7.curPc);
+    }
+    putStr("\n");
+    if (gCrashFd >= 0) { fsync(gCrashFd); close(gCrashFd); gCrashFd = -1; }
+    // 원래 처리기(안드로이드 기본)로 넘겨서 정상적으로 종료 처리
+    struct sigaction* old = (sig < 32) ? &gOldActions[sig] : nullptr;
+    if (old && (old->sa_flags & SA_SIGINFO) && old->sa_sigaction) old->sa_sigaction(sig, info, ctx);
+    else if (old && old->sa_handler != SIG_DFL && old->sa_handler != SIG_IGN && old->sa_handler) old->sa_handler(sig);
+    else { signal(sig, SIG_DFL); raise(sig); }
+}
 static std::mutex gLock;   // UI 스레드(버튼)와 에뮬 스레드(프레임 실행)가 동시에 건드리지 않도록
 
 static nds::Nds& emu() { if (!gEmu) gEmu = new nds::Nds(); return *gEmu; }
 
 extern "C" {
+
+// 앱 시작 때 한 번: 기록할 파일 경로를 알려 주고 처리기 설치
+JNIEXPORT void JNICALL
+Java_com_example_ndsemu_NativeCore_installCrashHandler(JNIEnv* env, jobject, jstring path) {
+    const char* p = env->GetStringUTFChars(path, nullptr);
+    if (gCrashFd >= 0) close(gCrashFd);
+    gCrashFd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0600);   // 미리 열어 둠 (오류 순간엔 파일 열기가 위험)
+    env->ReleaseStringUTFChars(path, p);
+    struct sigaction sa{};
+    sa.sa_sigaction = crashHandler;
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    sigemptyset(&sa.sa_mask);
+    for (int sig : {SIGSEGV, SIGBUS, SIGABRT, SIGILL, SIGFPE}) sigaction(sig, &sa, &gOldActions[sig]);
+}
 
 JNIEXPORT jstring JNICALL
 Java_com_example_ndsemu_NativeCore_loadRom(JNIEnv* env, jobject, jbyteArray data) {
@@ -23,19 +74,22 @@ Java_com_example_ndsemu_NativeCore_loadRom(JNIEnv* env, jobject, jbyteArray data
     return emu().loadRom(std::move(buf), err) ? nullptr : env->NewStringUTF(err.c_str());
 }
 
-// 큰 ROM(수백 MB)용: 파일을 통째로 복사하지 않고 mmap으로 연결 → 메모리·시간 절약
-// fd는 호출한 쪽(Kotlin)이 닫음. mmap은 fd를 닫아도 유지됨
+// 큰 ROM(수백 MB)용: 파일을 통째로 복사하지 않고 필요한 부분만 읽음 → 메모리·시간 절약
+// fd는 코어가 복제해서 보관하므로 호출한 쪽(Kotlin)이 바로 닫아도 됨
 JNIEXPORT jstring JNICALL
 Java_com_example_ndsemu_NativeCore_loadRomFd(JNIEnv* env, jobject, jint fd) {
     std::string err;
     std::lock_guard<std::mutex> g(gLock);
+    gPhase = "ROM 불러오기(파일 연결·직접 부팅)";
     return emu().loadRomFile(fd, err) ? nullptr : env->NewStringUTF(err.c_str());
 }
 
 JNIEXPORT void JNICALL
 Java_com_example_ndsemu_NativeCore_runFrame(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> g(gLock);
+    gPhase = "게임 실행(프레임)";
     emu().runFrame();
+    gPhase = "프레임 사이";
 }
 
 JNIEXPORT void JNICALL

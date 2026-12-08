@@ -23,7 +23,7 @@ import android.widget.Toast
 import java.io.File
 
 /**
- * 흐름: [ROM 열기] → 파일 선택기 → (백그라운드) 파일 디스크립터로 mmap → NativeCore.loadRomFd
+ * 흐름: [ROM 열기] → 파일 선택기 → (백그라운드) 파일 번호만 넘김 → NativeCore.loadRomFd
  *       → 에뮬 스레드가 1/60초마다 runFrame → 화면 복사 → DualScreenView에 그림
  */
 class MainActivity : Activity() {
@@ -42,6 +42,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        showLastCrashIfAny()
         screens = DualScreenView(this)
         statusText = TextView(this).apply { setTextColor(Color.LTGRAY); text = "ROM을 열어주세요" }
 
@@ -121,6 +122,40 @@ class MainActivity : Activity() {
     }
 
     private var modeButtonRef: Button? = null
+
+    /**
+     * 지난번에 앱이 갑자기 꺼졌다면 그 이유를 보여 줌 (C++ 오류 / 코틀린 오류 모두)
+     * → 사용자가 이 내용을 그대로 복사해서 알려 주면 원인을 찾을 수 있음
+     */
+    private fun showLastCrashIfAny() {
+        val nativeFile = File(filesDir, "crash_native.txt")
+        val javaFile = File(filesDir, "crash_java.txt")
+        val report = buildString {
+            if (nativeFile.exists() && nativeFile.length() > 0) append(nativeFile.readText())
+            if (javaFile.exists() && javaFile.length() > 0) append(javaFile.readText())
+        }
+        javaFile.delete()
+        NativeCore.installCrashHandler(nativeFile.path)       // 파일을 비우고 다음 오류를 기다림
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try {
+                javaFile.writeText("코틀린 오류로 종료됨 (스레드: ${t.name})\n" + android.util.Log.getStackTraceString(e).take(4000))
+            } catch (_: Exception) {}
+            prev?.uncaughtException(t, e)
+        }
+        if (report.isBlank()) return
+        val text = "지난번 종료 원인 (앱 버전 ${BuildConfig.VERSION_NAME}):\n\n$report"
+        AlertDialog.Builder(this)
+            .setTitle("앱이 지난번에 비정상 종료됐어요")
+            .setMessage(text + "\n\n[복사]를 눌러 이 내용을 그대로 보내 주세요.")
+            .setPositiveButton("복사") { _, _ ->
+                val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", text))
+                toast("복사했어요")
+            }
+            .setNegativeButton("닫기", null)
+            .show()
+    }
 
     /** 버튼 상태 반영: 받는 기기면 본체로 보내고, 본체면 내 버튼 + 연결된 기기 버튼을 합쳐서 적용 */
     private fun applyKeys() {
@@ -250,7 +285,7 @@ class MainActivity : Activity() {
     /**
      * 예전 방식(파일 전체를 바이트 배열로 읽기)은 512MB 게임에서
      * UI 스레드가 수십 초 막히고 메모리가 2배(1GB+) 필요 → 앱이 멈추거나 강제 종료.
-     * 지금: 백그라운드 스레드에서 파일 디스크립터만 넘기고, C++가 mmap으로 필요한 부분만 읽음.
+     * 지금: 백그라운드 스레드에서 파일 디스크립터만 넘기고, C++가 필요한 부분만 그때그때 읽음(pread).
      */
     private fun loadRom(uri: Uri) {
         if (loading) return

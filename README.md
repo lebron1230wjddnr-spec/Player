@@ -79,7 +79,7 @@ nds-emu/
 cd nds-emu/core
 cmake -S . -B build && cmake --build build && ./build/core_tests
 ```
-→ `모든 테스트 통과`가 나오면 정상. (현재 32개 테스트: 파일 mmap 불러오기, CPU 명령, 인터럽트, 모드 전환, 타이머, IPC, 나눗셈기, 고속 메모리, BIOS 압축 풀기, VRAM 뱅크, DMA, 2D 배경·스프라이트·효과, 게임카드 읽기, 세이브, 터치·펌웨어·시계, 사운드, 3D 등)
+→ `모든 테스트 통과`가 나오면 정상. (현재 32개 테스트: 파일에서 불러오기, CPU 명령, 인터럽트, 모드 전환, 타이머, IPC, 나눗셈기, 고속 메모리, BIOS 압축 풀기, VRAM 뱅크, DMA, 2D 배경·스프라이트·효과, 게임카드 읽기, 세이브, 터치·펌웨어·시계, 사운드, 3D 등)
 
 **안드로이드 앱**
 1. Android Studio에서 `nds-emu/android` 폴더 열기

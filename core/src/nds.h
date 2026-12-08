@@ -22,7 +22,8 @@ public:
     Nds();
     ~Nds();
     bool loadRom(std::vector<uint8_t> data, std::string& err);  // 메모리에 있는 ROM (테스트용)
-    // 파일을 통째로 읽지 않고 운영체제에 '연결(mmap)'만 함 → 512MB 게임도 메모리를 거의 안 씀
+    // 파일을 통째로 읽지 않고, 게임이 필요할 때 필요한 부분만 읽음(pread) → 512MB 게임도 메모리를 거의 안 씀
+    // fd는 복제해서 보관하므로 호출한 쪽은 바로 닫아도 됨
     bool loadRomFile(int fd, std::string& err);
     bool loadRomPath(const std::string& path, std::string& err);
     void runFrame();                                            // 1/60초 분량 실행
@@ -49,12 +50,11 @@ public:
 
 private:
     RomInfo rom;
-    std::vector<uint8_t> romData;
-    const uint8_t* romPtr = nullptr;
+    std::vector<uint8_t> romData;     // 메모리에 있는 ROM (테스트용)
+    int romFd = -1;                   // 파일 ROM (복제한 파일 번호)
     size_t romSize = 0;
-    void* mapped = nullptr;
-    size_t mappedSize = 0;
-    void unmapRom();
+    void readRom(size_t off, uint8_t* dst, size_t n);
+    void closeRom();
     bool finishLoad(std::string& err);
     bool isLoaded = false;
     int touchX = 0, touchY = 0;
