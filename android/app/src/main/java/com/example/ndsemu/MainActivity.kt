@@ -11,6 +11,7 @@ import android.media.AudioTrack
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
@@ -30,7 +31,9 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     @Volatile private var running = false
     private var emuThread: Thread? = null
-    @Volatile private var keyMask = 0
+    @Volatile private var keyMask = 0             // 화면 버튼(터치)
+    @Volatile private var padKeys = 0             // 게임패드 버튼
+    @Volatile private var padAxisKeys = 0         // 게임패드 십자키/스틱/트리거
     @Volatile private var remoteKeys = 0          // 연결된 다른 기기에서 누른 버튼
     @Volatile private var linkServer: LinkServer? = null   // 이 기기가 본체일 때
     private var linkClient: LinkClient? = null              // 이 기기가 화면만 받을 때
@@ -75,6 +78,7 @@ class MainActivity : Activity() {
             }
         }
         modeButtonRef = modeButton
+        Gamepad.swapAB = prefs.getBoolean("swapAB", false)
         val linkButton = Button(this).apply { text = "기기 연결"; setOnClickListener { showLinkDialog() } }
 
         val root = LinearLayout(this).apply {
@@ -121,7 +125,8 @@ class MainActivity : Activity() {
     /** 버튼 상태 반영: 받는 기기면 본체로 보내고, 본체면 내 버튼 + 연결된 기기 버튼을 합쳐서 적용 */
     private fun applyKeys() {
         val client = linkClient
-        if (client != null) client.sendKeys(keyMask) else NativeCore.setKeys(keyMask or remoteKeys)
+        val mine = keyMask or padKeys or padAxisKeys      // 터치 버튼 + 게임패드를 함께 사용 가능
+        if (client != null) client.sendKeys(mine) else NativeCore.setKeys(mine or remoteKeys)
     }
 
     /**
@@ -135,6 +140,7 @@ class MainActivity : Activity() {
             "화면 받기: 위 화면",
             "주소를 직접 입력해서 받기",
             "연결 끊기",
+            "게임패드 A/B 바꾸기 (지금: " + (if (Gamepad.swapAB) "바꿈" else "기본") + ")",
         )
         AlertDialog.Builder(this)
             .setTitle("두 기기로 나눠 보기 (핫스팟 / 같은 Wi-Fi)")
@@ -145,6 +151,10 @@ class MainActivity : Activity() {
                     2 -> startClient(null, 0)
                     3 -> askAddress()
                     4 -> stopLink()
+                    5 -> {
+                        Gamepad.swapAB = !Gamepad.swapAB
+                        getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("swapAB", Gamepad.swapAB).apply()
+                    }
                 }
             }
             .show()
@@ -167,7 +177,7 @@ class MainActivity : Activity() {
         stopLink()
         if (!romLoaded) toast("본체에서 ROM을 열어 주세요. 연결은 미리 기다려 둡니다")
         linkServer = LinkServer(
-            onKeys = { remoteKeys = it; if (romLoaded) NativeCore.setKeys(keyMask or remoteKeys) },
+            onKeys = { remoteKeys = it; if (romLoaded) applyKeys() },
             onTouch = { d, x, y -> if (romLoaded) NativeCore.setTouch(d, x, y) },
             onStatus = { setStatus(it) },
         ).also { it.start() }
@@ -197,6 +207,33 @@ class MainActivity : Activity() {
         linkStatus = ""
         linkClient?.close(); linkClient = null
         screens.touchSink = { d, x, y -> NativeCore.setTouch(d, x, y) }
+    }
+
+    /**
+     * 게임패드 버튼. 화면 버튼보다 먼저 가로챔
+     * (안 그러면 십자키가 화면의 버튼 사이 '포커스 이동'으로 쓰여 버림)
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val bit = Gamepad.keyBit(event.keyCode)
+        if (bit != 0 && Gamepad.isPad(event.source)) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> padKeys = padKeys or bit
+                KeyEvent.ACTION_UP -> padKeys = padKeys and bit.inv()
+            }
+            applyKeys()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    /** 십자키(HAT)·스틱·아날로그 트리거 */
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (Gamepad.isPad(event.source) && event.actionMasked == MotionEvent.ACTION_MOVE) {
+            padAxisKeys = Gamepad.axisBits(event) and Gamepad.AXIS_MASK
+            applyKeys()
+            return true
+        }
+        return super.dispatchGenericMotionEvent(event)
     }
 
     override fun onDestroy() { stopLink(); super.onDestroy() }
