@@ -657,4 +657,6 @@
     <string name="multiplayer_error_discovery_failed">Discovery failed</string>
     <string name="multiplayer_error_lan_init_failed">Failed to initialize LAN session</string>
     <string name="multiplayer_error_permission_denied">Required permissions not granted</string>
+    <string name="app_language">Language</string>
+    <string name="app_language_system">System default</string>
 </resources>

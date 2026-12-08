@@ -119,4 +119,29 @@
         <item>top</item>
         <item>bottom</item>
     </string-array>
+    <!-- App language (each language name is written in its own language, so it is not translated) -->
+    <string-array name="app_language_options">
+        <item>@string/app_language_system</item>
+        <item>한국어</item>
+        <item>English</item>
+        <item>Español</item>
+        <item>Français</item>
+        <item>Bahasa Indonesia</item>
+        <item>Italiano</item>
+        <item>Português (Brasil)</item>
+        <item>Русский</item>
+        <item>简体中文</item>
+    </string-array>
+    <string-array name="app_language_values" translatable="false">
+        <item></item>
+        <item>ko</item>
+        <item>en</item>
+        <item>es</item>
+        <item>fr</item>
+        <item>id</item>
+        <item>it</item>
+        <item>pt-BR</item>
+        <item>ru</item>
+        <item>zh-Hans</item>
+    </string-array>
 </resources>

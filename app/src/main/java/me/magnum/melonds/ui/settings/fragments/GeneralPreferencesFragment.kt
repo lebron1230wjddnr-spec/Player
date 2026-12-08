@@ -1,5 +1,9 @@
 package me.magnum.melonds.ui.settings.fragments
 
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
+import androidx.preference.ListPreference
+
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -77,6 +81,20 @@ class GeneralPreferencesFragment : BasePreferenceFragment(), PreferenceFragmentT
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         setPreferencesFromResource(R.xml.pref_general, rootKey)
         addPreferencesFromResource(R.xml.pref_general_updates)
+
+        // 앱 언어: 안드로이드의 앱별 언어 기능으로 바꿈 (값은 시스템이 기억하므로 따로 저장하지 않음)
+        findPreference<ListPreference>("app_language")?.let { languagePreference ->
+            val current = AppCompatDelegate.getApplicationLocales()
+            languagePreference.value = if (current.isEmpty) "" else (current[0]?.toLanguageTag() ?: "").let { tag ->
+                languagePreference.entryValues.map { it.toString() }.firstOrNull { it.isNotEmpty() && tag.startsWith(it) } ?: ""
+            }
+            languagePreference.setOnPreferenceChangeListener { _, newValue ->
+                val tag = newValue as String
+                val locales = if (tag.isEmpty()) LocaleListCompat.getEmptyLocaleList() else LocaleListCompat.forLanguageTags(tag)
+                AppCompatDelegate.setApplicationLocales(locales)
+                true
+            }
+        }
 
         rewindPreference = findPreference("enable_rewind")!!
         val sustainedPerformancePreference = findPreference<SwitchPreference>("enable_sustained_performance")!!

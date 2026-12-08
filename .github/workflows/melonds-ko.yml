@@ -1,0 +1,46 @@
+# melonDS 안드로이드 (개인 수정판) 빌드
+# melonds 브랜치에 올릴 때마다 APK를 만들고 'melonds-latest' 릴리스에 올림 → 채팅으로 바로 전달
+name: melonds-ko
+
+on:
+  push:
+    branches: [melonds]
+  pull_request:
+    branches: [melonds]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: zulu
+          cache: gradle
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+      - name: APK 빌드
+        run: |
+          COMMIT=$(git rev-parse --short HEAD)
+          sed -i -e 's/\(versionName = "\)\(.*\)\("\)/\1\2-ko ('"$COMMIT"')\3/g' buildSrc/src/main/kotlin/AppConfig.kt
+          # 개인용 서명 키(이 비공개 저장소 안에만 있음). 같은 키라 새 버전을 덮어 설치할 수 있음
+          echo "MELONDS_KEYSTORE=$GITHUB_WORKSPACE/signing/personal.jks" >> local.properties
+          echo "MELONDS_KEYSTORE_PASSWORD=melondsko" >> local.properties
+          echo "MELONDS_KEY_ALIAS=melonds" >> local.properties
+          echo "MELONDS_KEY_PASSWORD=melondsko" >> local.properties
+          chmod +x ./gradlew
+          ./gradlew :app:assembleGitHubProdRelease --stacktrace
+      - name: 릴리스에 올리기
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/gitHubProd/release/app-gitHub-prod-release.apk melonds-ko.apk
+          gh release delete melonds-latest --yes --cleanup-tag || true
+          gh release create melonds-latest melonds-ko.apk --target "$GITHUB_SHA" --title "melonDS 수정판 (${GITHUB_SHA::7})" --notes "melonDS Android 개인 수정판 최신 빌드" --prerelease

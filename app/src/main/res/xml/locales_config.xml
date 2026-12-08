@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 앱별 언어 설정(안드로이드 13+ 설정 화면과 앱 안 언어 선택)에 보이는 언어 목록 -->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+    <locale android:name="ko" />
+    <locale android:name="es" />
+    <locale android:name="fr" />
+    <locale android:name="id" />
+    <locale android:name="it" />
+    <locale android:name="pt-BR" />
+    <locale android:name="ru" />
+    <locale android:name="zh-Hans" />
+</locale-config>

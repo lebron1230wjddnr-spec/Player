@@ -1,0 +1,619 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="ok">확인</string>
+    <string name="yes">예</string>
+    <string name="no">아니요</string>
+    <string name="on">켜짐</string>
+    <string name="off">꺼짐</string>
+    <string name="cancel">취소</string>
+    <string name="not_set">설정 안 됨</string>
+    <string name="delete">삭제</string>
+    <string name="edit">편집</string>
+    <string name="clear">지우기</string>
+    <string name="copy">복사</string>
+    <string name="none">없음</string>
+    <string name="options">옵션</string>
+    <string name="preview">미리보기</string>
+    <string name="undo">실행 취소</string>
+    <string name="update">업데이트</string>
+    <string name="close">닫기</string>
+    <string name="play">플레이</string>
+    <string name="save">저장</string>
+    <string name="navigate_back">뒤로</string>
+
+    <string name="version_alpha">알파</string>
+    <string name="version_beta">베타</string>
+    <string name="version_nightly">나이틀리</string>
+
+    <string name="console_dsi">DSi (실험적)</string>
+
+    <string name="error_rom_not_found">ROM을 찾을 수 없음</string>
+    <string name="error_rom_not_found_info">선택한 ROM을 찾을 수 없습니다. 현재 ROM 검색 폴더에 ROM이 있는지 확인하세요.\n%1$s</string>
+    <string name="error_load_rom">ROM을 불러올 수 없음</string>
+    <string name="error_load_rom_message">ROM을 불러오는 중 문제가 발생했습니다. 파일이 손상되지 않았는지 확인한 뒤 다시 시도하세요.</string>
+    <string name="error_rom_out_of_memory">\"%1$s\"의 압축을 풀 메모리가 부족합니다. ROM 압축을 직접 풀어 주세요.</string>
+    <string name="error_load_firmware">펌웨어를 불러올 수 없음</string>
+    <string name="error_load_firmware_message">펌웨어(%1$s)를 불러오는 중 문제가 발생했습니다. BIOS와 펌웨어 덤프가 손상되지 않았고 부팅 가능한지 확인한 뒤 다시 시도하세요.</string>
+    <string name="error_load_rom_report_issue">이 문제 해결에 도움이 되는 오류 기록이 만들어졌습니다. 이 기록으로 GitHub에 문제를 등록할까요? GitHub 계정이 필요합니다.</string>
+    <string name="title_emulator_running">에뮬레이터 실행 중</string>
+    <string name="message_stop_emulation">에뮬레이션을 멈추고 새 ROM을 불러올까요?</string>
+    <string name="error_load_gba_rom">GBA ROM을 불러올 수 없음</string>
+    <string name="action_search_roms">ROM 검색</string>
+    <string name="action_sort_roms">ROM 정렬</string>
+    <string name="action_boot_firmware">펌웨어 부팅</string>
+    <string name="action_refresh_rom_list">ROM 목록 새로고침</string>
+    <string name="hint_search_roms">ROM 검색…</string>
+    <string name="hint_search">검색…</string>
+    <string name="update_available">업데이트 있음: %1$s</string>
+    <string name="nightly_update_available">나이틀리 업데이트 있음</string>
+    <string name="nightly_update_available_message">지금 내려받을까요?</string>
+    <string name="skip_update">건너뛰기</string>
+    <string name="remind_later_update">나중에</string>
+    <string name="downloading_update_version">업데이트 %1$s 내려받는 중…</string>
+    <string name="downloading_update">업데이트 내려받는 중…</string>
+    <string name="starting_download">내려받기 시작…</string>
+    <string name="update_download_failed">업데이트를 내려받지 못했습니다</string>
+
+    <string name="dsiware_manager">DSiWare 관리</string>
+    <string name="no_dsiware_titles_installed">설치된 DSiWare 타이틀이 없습니다</string>
+    <string name="dsiware_manager_no_dsi_setup">DSi 시스템이 설정되지 않았습니다</string>
+    <string name="dsiware_manager_invalid_dsi_setup">DSi 시스템 설정이 올바르지 않습니다</string>
+    <string name="import_dsiware_title">DSiWare 타이틀 가져오기</string>
+    <string name="dsiware_manager_setup">설정</string>
+    <string name="dsiware_manager_fix_setup">설정 고치기</string>
+    <string name="dsiware_manager_load_error">DSiWare 타이틀 목록을 불러오지 못했습니다. DSi 설정을 확인하세요</string>
+    <string name="dsiware_manager_import_title_error_open_nand_failed">NAND를 열 수 없습니다</string>
+    <string name="dsiware_manager_import_title_error_open_file_failed">선택한 파일을 여는 중 오류가 발생했습니다</string>
+    <string name="dsiware_manager_import_title_error_not_dsiware_title">DSiWare 타이틀이 아닙니다</string>
+    <string name="dsiware_manager_import_title_error_title_already_imported">이미 가져온 DSiWare 타이틀입니다</string>
+    <string name="dsiware_manager_import_title_error_insatll_failed">타이틀을 설치하지 못했습니다</string>
+    <string name="dsiware_manager_import_title_error_metadat_fetch_failed">타이틀 정보를 내려받지 못했습니다. 인터넷 연결을 확인하세요</string>
+    <string name="dsiware_manager_import_title_error_unknown">알 수 없는 오류가 발생했습니다</string>
+    <string name="dsiware_manager_import_data">데이터 가져오기…</string>
+    <string name="dsiware_manager_export_data">데이터 내보내기…</string>
+    <string name="dsiware_manager_import_file_success">%1$s 가져오기 완료</string>
+    <string name="dsiware_manager_import_file_error">파일을 가져오지 못했습니다</string>
+    <string name="dsiware_manager_export_file_success">%1$s 내보내기 완료</string>
+    <string name="dsiware_manager_export_file_error">파일을 내보내지 못했습니다</string>
+    <string name="dsiware_import_from_file">파일에서</string>
+    <string name="dsiware_import_from_rom_list">ROM 목록에서</string>
+
+    <string name="select_dsiware_title">DSiWare 타이틀 선택</string>
+    <string name="no_dsiware_roms_found">DSiWare ROM이 없습니다</string>
+
+    <string name="info_play_time_hours_minutes">플레이 시간: %1$d시간 %2$d분</string>
+    <string name="info_play_time_minutes">플레이 시간: %1$d분</string>
+    <string name="info_loading">불러오는 중…</string>
+    <string name="failed_save_state">상태를 저장하지 못했습니다</string>
+    <string name="failed_load_state">상태를 불러오지 못했습니다</string>
+    <string name="cant_load_empty_slot">빈 슬롯은 불러올 수 없습니다</string>
+    <string name="failed_reset_emulation">에뮬레이션을 초기화하지 못했습니다</string>
+    <string name="save_states_not_supported">펌웨어 실행 중에는 상태 저장을 쓸 수 없습니다</string>
+    <string name="save_states_unavailable_ra_hardcore_enabled">하드코어 모드에서는 상태 저장을 쓸 수 없습니다</string>
+    <string name="rewind_time_seconds">%1$s초</string>
+    <string name="rewind_time_minutes_seconds">%1$d분%2$s초</string>
+    <string name="rewind_not_enabled">되감기가 꺼져 있습니다</string>
+    <string name="rewind_unavailable_ra_hardcore_enabled">하드코어 모드에서는 되감기를 쓸 수 없습니다</string>
+    <string name="no_image_selected">선택한 이미지가 없습니다</string>
+    <string name="failed_to_load_image">이미지를 불러오지 못했습니다</string>
+    <string name="emulator_stop_gba_mode_unsupported">GBA 모드는 지원하지 않습니다</string>
+    <string name="emulator_stop_internal_error">ROM 실행 중 오류가 발생했습니다</string>
+
+    <string name="action_sort_alphabetically">이름순</string>
+    <string name="action_sort_recently_played">최근 플레이순</string>
+
+    <string name="ds_bios_dir_not_set">DS BIOS 폴더가 설정되지 않음</string>
+    <string name="ds_bios_dir_not_set_info">DS BIOS 폴더가 설정되지 않았습니다. 다음 파일이 들어 있는 폴더를 선택하세요:\n&#8226; bios7.bin\n&#8226; bios9.bin\n&#8226; firmware.bin</string>
+    <string name="dsi_bios_dir_not_set">DSi BIOS 폴더가 설정되지 않음</string>
+    <string name="dsi_bios_dir_not_set_info">DSi BIOS 폴더가 설정되지 않았습니다. 다음 파일이 들어 있는 폴더를 선택하세요:\n&#8226; bios7.bin\n&#8226; bios9.bin\n&#8226; firmware.bin\n&#8226; nand.bin</string>
+    <string name="incorrect_bios_dir">BIOS 폴더가 올바르지 않음</string>
+    <string name="ds_incorrect_bios_dir_info">DS용 BIOS 폴더가 올바르지 않습니다. 선택한 폴더에 다음 파일이 있는지 확인하세요:\n&#8226; bios7.bin\n&#8226; bios9.bin\n&#8226; firmware.bin</string>
+    <string name="dsi_incorrect_bios_dir_info">DSi용 BIOS 폴더가 올바르지 않습니다. 선택한 폴더에 다음 파일이 있는지 확인하세요:\n&#8226; bios7.bin\n&#8226; bios9.bin\n&#8226; firmware.bin\n&#8226; nand.bin</string>
+    <string name="storage_permission_required">저장공간 권한 필요</string>
+    <string name="storage_permission_required_info">기기에서 ROM을 불러오려면 저장공간 권한이 필요합니다. 다음 창에서 저장공간 접근을 허용해 주세요.</string>
+    <string name="microphone_permission_required">녹음 권한 필요</string>
+    <string name="microphone_permission_required_info">마이크 소리를 에뮬레이터로 보내려면 녹음 권한이 필요합니다. 다음 창에서 마이크 접근을 허용해 주세요.</string>
+    <string name="system_file_picker_not_found">이 기기에는 파일 선택기가 없습니다. 파일 선택기 없이는 에뮬레이터가 작동하지 않습니다</string>
+    <string name="system_file_picker_not_enabled">기기의 파일 선택기가 꺼져 있습니다. 켜 주세요</string>
+    <string name="file_picker_settings">파일 선택기 설정</string>
+    <string name="no_rom_search_directory_specified">ROM 검색 폴더가 지정되지 않았습니다</string>
+    <string name="set_rom_directory">ROM 폴더 설정</string>
+    <string name="error_invalid_directory">올바르지 않은 폴더</string>
+    <string name="error_invalid_directory_description">선택한 폴더에 쓸 수 없습니다. 다른 폴더를 선택하세요. 압축 파일을 고르셨다면 압축을 먼저 풀어 보세요.</string>
+    <string name="no_roms_found">ROM이 없습니다</string>
+    <string name="rom_launch_failed">ROM을 실행하지 못했습니다</string>
+    <string name="rom_launch_custom_bios_firmware_bad_setup">이 ROM은 사용자 BIOS와 펌웨어로 실행하도록 설정되어 있지만, 설정이 올바르지 않습니다.</string>
+    <string name="firmware_launch_failed">펌웨어를 실행하지 못했습니다</string>
+    <string name="firmware_launch_bad_setup">이 펌웨어를 실행하려면 사용자 BIOS와 펌웨어가 필요하지만, 설정이 올바르지 않습니다.</string>
+    <string name="failed_launch_dsiware_title">DSiWare 타이틀을 실행하지 못했습니다</string>
+    <string name="failed_launch_dsiware_title_check_failed">DSiWare 타이틀이 설치되어 있는지 확인할 수 없습니다. DSiWare 관리에서 자세한 정보를 확인하세요.</string>
+    <string name="failed_launch_dsiware_title_rom_failed">ROM 파일을 읽을 수 없습니다. 올바른 파일인지, 손상되지 않았는지 확인하세요.</string>
+    <string name="failed_launch_dsiware_title_not_installed">DSiWare 타이틀을 실행하려면 먼저 NAND에 설치해야 합니다. DSiWare 관리에서 설치할 수 있습니다.</string>
+
+    <string name="press_any_button">아무 버튼이나 누르세요…</string>
+    <string name="waiting_for_input">입력 기다리는 중…</string>
+
+    <string name="choose_component">요소 선택</string>
+
+    <string name="pause">일시정지</string>
+    <string name="achievements">업적</string>
+    <string name="reset">재시작</string>
+    <string name="exit">종료</string>
+
+    <string name="settings">설정</string>
+    <string name="save_state">상태 저장</string>
+    <string name="load_state">상태 불러오기</string>
+    <string name="rewind">되감기</string>
+    <string name="save_slot">저장 슬롯</string>
+    <string name="empty_slot">%1$s. &lt;비어 있음&gt;</string>
+    <string name="quick_slot">빠른 슬롯</string>
+    <string name="saved">저장됨</string>
+    <string name="loaded">불러옴</string>
+    <string name="title_activity_settings">설정</string>
+    <string name="category_general">일반</string>
+    <string name="category_general_summary">언어, 테마, 일반 설정</string>
+    <string name="category_roms">ROM</string>
+    <string name="category_roms_summary">검색 폴더, 아이콘 필터, 캐시 설정</string>
+    <string name="category_system">시스템</string>
+    <string name="category_system_summary">펌웨어 설정, 사용자 BIOS, JIT</string>
+    <string name="theme">테마</string>
+    <string name="fast_forward_max_speed">빨리 감기 최대 속도</string>
+    <string name="rewind_description">켜면 일정 간격으로 상태가 자동 저장됩니다. 조금 전으로 돌아가고 싶을 때 되감기 화면을 열고 원하는 시점을 고르면 됩니다.\n\n기기 성능이 충분하지 않으면 가끔 끊길 수 있습니다. 저장 간격과 보관 시간에 따라 메모리도 꽤 많이 사용합니다.</string>
+    <string name="rewind_save_period">저장 간격</string>
+    <string name="rewind_length">되감기 길이</string>
+    <string name="rewind_max_memory_usage">최대 메모리 사용량: %1$s</string>
+    <string name="rewind_memory_usage_above_recommended_limit">메모리 사용량이 권장치보다 많습니다</string>
+    <string name="rewind_window_position">되감기 창 위치</string>
+    <string name="sustained_performance_mode">지속 성능 모드</string>
+    <string name="sustained_performance_mode_summary">켜면 최고 성능은 조금 낮아지지만, 발열로 인한 성능 저하가 줄어듭니다.</string>
+    <string name="check_for_updates">업데이트 확인</string>
+    <string name="check_for_updates_summary">켜면 앱이 주기적으로 업데이트를 확인합니다</string>
+    <string name="rom_icon_filtering">아이콘 필터</string>
+    <string name="max_rom_cache_size">최대 ROM 캐시 크기</string>
+    <string name="clear_extracted_rom_cache">압축 푼 ROM 캐시 지우기</string>
+    <string name="cache_size">캐시 크기: %s</string>
+    <string name="cache_size_calculating">캐시 크기: 계산 중…</string>
+    <string name="rom_search_directory">검색 폴더</string>
+    <string name="use_custom_bios">사용자 BIOS와 펌웨어 사용</string>
+    <string name="console_type">기본 시스템</string>
+    <string name="internal_firmware_settings">내장 펌웨어 설정</string>
+    <string name="internal_firmware_settings_summary">내장 펌웨어의 설정을 바꿉니다.</string>
+    <string name="custom_bios_firmware">사용자 BIOS와 펌웨어</string>
+    <string name="custom_bios_firmware_description">사용자 BIOS와 펌웨어를 쓰면 실제 기기처럼 ROM 없이 DS 펌웨어를 켜고 둘러볼 수 있습니다</string>
+    <string name="bios_directory">DS BIOS 폴더</string>
+    <string name="dsi_bios_directory">DSi BIOS 폴더</string>
+    <string name="show_boot_screen">부팅 화면 표시</string>
+    <string name="mac_address">MAC 주소</string>
+    <string name="randomize_mac_address">MAC 주소 무작위로</string>
+    <string name="randomize_mac_address_summary">켜면 부팅할 때마다 무작위 MAC 주소를 씁니다. 게임이 다른 기기로 인식해 시간 관련 이벤트가 깨질 수 있습니다.</string>
+    <string name="generate_new_mac_address">새로 만들기</string>
+    <string name="generate_new_mac_address_description">새 MAC 주소를 만들면 게임이 다른 기기에서 실행되는 것으로 인식합니다.</string>
+    <string name="enable_jit">JIT 사용</string>
+    <string name="enable_jit_summary">성능이 좋아지지만 멈추거나 꺼질 수 있습니다.</string>
+    <string name="jit_not_supported">JIT은 64비트 기기에서만 지원합니다.</string>
+    <string name="sync_rtc_on_resume">다시 시작할 때 시계 맞추기</string>
+    <string name="sync_rtc_on_resume_summary">에뮬레이션을 다시 시작할 때마다 게임 속 시계를 기기의 날짜와 시간에 맞춥니다.</string>
+    <string name="backup_settings">설정 백업</string>
+    <string name="restore_settings">설정 복원</string>
+    <string name="settings_backup_success">설정 백업을 만들었습니다.\n\n다음 항목은 제외했습니다:\n&#8226; RetroAchievements 로그인\n&#8226; ROM/세이브 폴더\n&#8226; DS BIOS 폴더\n&#8226; DSi BIOS 폴더</string>
+    <string name="settings_backup_error">설정을 백업하지 못했습니다</string>
+    <string name="settings_restore_success">설정을 복원했습니다.\n\n다음 항목은 그대로입니다:\n&#8226; RetroAchievements 로그인\n&#8226; ROM/세이브 폴더\n&#8226; DS BIOS 폴더\n&#8226; DSi BIOS 폴더</string>
+    <string name="settings_restore_error">설정을 복원하지 못했습니다</string>
+    <string name="backup_internal_layout">내부 화면 배치 백업</string>
+    <string name="backup_external_layout">외부 화면 배치 백업</string>
+    <string name="restore_internal_layout">내부 화면 배치 복원</string>
+    <string name="restore_external_layout">외부 화면 배치 복원</string>
+    <string name="internal_layout_backup_success">내부 화면 배치를 백업했습니다.</string>
+    <string name="internal_layout_backup_error">내부 화면 배치를 백업하지 못했습니다</string>
+    <string name="external_layout_backup_success">외부 화면 배치를 백업했습니다.</string>
+    <string name="external_layout_backup_error">외부 화면 배치를 백업하지 못했습니다</string>
+    <string name="internal_layout_restore_success">내부 화면 배치를 복원했습니다.</string>
+    <string name="internal_layout_restore_error">내부 화면 배치를 복원하지 못했습니다</string>
+    <string name="external_layout_restore_success">외부 화면 배치를 복원했습니다.</string>
+    <string name="external_layout_restore_error">외부 화면 배치를 복원하지 못했습니다</string>
+    <string name="threaded_rendering">멀티스레드 렌더링</string>
+    <string name="fps_counter_position">FPS 표시 위치</string>
+    <string name="threaded_rendering_summary">3D 게임 성능이 좋아지지만 그래픽 오류가 생길 수 있습니다.</string>
+    <string name="category_video">화면</string>
+    <string name="category_video_summary">필터, 멀티스레드 렌더링, FPS 표시</string>
+    <string name="filter">필터</string>
+    <string name="internal_resolution">내부 해상도</string>
+    <string name="renderer">렌더러</string>
+    <string name="dsi_camera_source">DSi 카메라 소스</string>
+    <string name="external_screen_layout">외부 화면 배치</string>
+    <string name="external_display_screen">외부 디스플레이에 보낼 화면</string>
+    <string name="external_display_rotate_left">외부 화면 내용을 왼쪽으로 회전</string>
+    <string name="refresh_external_screen">외부 화면 새로고침</string>
+    <string name="dsi_camera_image">DSi 카메라 이미지</string>
+    <string name="internal_screen_layout">내부 화면 배치</string>
+    <string name="input_refresh_external_screen">외부 화면 새로고침</string>
+    <string name="quick_settings">빠른 설정</string>
+    <string name="category_audio">소리</string>
+    <string name="category_audio_summary">음량, 지연 시간, 마이크 소스</string>
+    <string name="enable_sound">소리 켜기</string>
+    <string name="interpolation">보간</string>
+    <string name="bitrate">비트레이트</string>
+    <string name="volume">음량</string>
+    <string name="audio_latency">소리 지연 시간</string>
+    <string name="microphone_source">마이크 소스</string>
+    <string name="controller_layout">컨트롤러 배치</string>
+    <string name="category_save_files">세이브 파일</string>
+    <string name="category_save_files_summary">세이브 파일과 상태 저장 위치</string>
+    <string name="save_next_rom">ROM 파일 옆에 저장</string>
+    <string name="save_file_directory">세이브 파일 폴더</string>
+    <string name="save_state_location">상태 저장 위치</string>
+    <string name="input">조작</string>
+    <string name="input_summary">키 설정(컨트롤러), 화면 버튼 배치, 진동</string>
+    <string name="key_mapping">키 설정</string>
+    <string name="key_mapping_summary">컨트롤러(프로콘 등) 버튼을 DS 버튼에 지정</string>
+    <string name="show_soft_input">화면 버튼 표시</string>
+    <string name="soft_input_behaviour">화면 버튼 표시 방식</string>
+    <string name="vibrate_on_touch">터치할 때 진동</string>
+    <string name="vibration_strength">진동 세기</string>
+    <string name="soft_input_opacity">화면 버튼 불투명도</string>
+    <string name="retroachievements_summary">RetroAchievements 로그인 및 연동 관리</string>
+    <string name="enable_rich_presence">플레이 상태 공유</string>
+    <string name="rich_presence_summary">다른 RetroAchievements 사용자가 내가 무엇을 플레이하는지 볼 수 있습니다</string>
+    <string name="hardcore_mode">하드코어 모드</string>
+    <string name="hardcore_mode_summary">하드코어 업적을 얻을 수 있습니다. 치트, 상태 저장, 슬로 모션, 되감기는 쓸 수 없습니다</string>
+    <string name="show_active_challenge_indicators">진행 중인 도전 표시</string>
+    <string name="show_active_challenge_indicators_summary">특정 업적을 얻을 수 있는 동안 화면에 표시합니다</string>
+    <string name="show_progress_indicators">진행도 표시</string>
+    <string name="show_progress_indicators_summary">업적 진행도가 올라가면 화면에 표시합니다</string>
+    <string name="show_leaderboard_indicators">순위표 도전 표시</string>
+    <string name="show_leaderboard_indicators_summary">순위표 도전이 진행 중일 때 화면에 표시합니다</string>
+
+    <string name="cheats">치트</string>
+    <string name="cheats_summary">치트 코드 켜기 및 가져오기</string>
+    <string name="enable_cheats">치트 사용</string>
+    <string name="cheats_database">치트 데이터베이스 (XML 형식)</string>
+    <string name="import_cheats">치트 가져오기</string>
+    <string name="import_cheats_summary">데이터베이스 파일에서 치트를 가져옵니다. XML과 usrcheat.dat을 지원합니다. 이전에 가져온 치트는 지워집니다.</string>
+    <string name="rom_shortcut">ROM 바로가기</string>
+
+    <string name="firmware_nickname">닉네임</string>
+    <string name="firmware_message">메시지</string>
+    <string name="firmware_language">언어</string>
+    <string name="firmware_favourite_colour">좋아하는 색</string>
+    <string name="firmware_birthday">생일</string>
+
+    <string name="error_clear_rom_cache">ROM 캐시를 지우지 못했습니다</string>
+    <string name="importing_cheats">치트 가져오는 중…</string>
+    <string name="starting">시작하는 중…</string>
+    <string name="move_to_background">백그라운드로 보내기</string>
+    <string name="failed_save_cheat_changes">치트 변경 내용을 저장하지 못했습니다</string>
+    <string name="no_cheats_found">이 ROM의 치트를 찾지 못했습니다. 다른 치트 데이터베이스를 가져와 보세요.</string>
+    <string name="no_cheats_found_from_search">검색과 일치하는 치트가 없습니다</string>
+    <string name="enabled_cheats">켜진 치트</string>
+    <string name="no_enabled_cheats_for_rom">이 ROM에서 켠 치트가 없습니다</string>
+    <string name="folder_is_empty">이 폴더는 비어 있습니다. 직접 치트 코드를 추가해 보세요</string>
+    <string name="add_cheat_folder">치트 폴더 추가</string>
+    <string name="new_cheat">새 치트</string>
+    <string name="edit_cheat">치트 편집</string>
+    <string name="cheat_name">치트 이름</string>
+    <string name="description">설명</string>
+    <string name="cheat_code">코드</string>
+    <string name="error_name_cannot_be_empty">치트 이름을 입력하세요</string>
+    <string name="error_code_cannot_be_empty">코드를 입력하세요</string>
+    <string name="error_code_invalid_format">코드 형식이 올바르지 않습니다</string>
+    <string name="cheat_deleted">치트 \"%1$s\" 삭제됨</string>
+    <string name="cheat_folder_default_name">내 치트</string>
+
+    <string name="day">일</string>
+    <string name="month">월</string>
+
+    <string name="rom_settings">ROM 설정</string>
+    <string name="label_rom_config_console">부팅 시스템</string>
+    <string name="label_rom_config_custom_name">ROM 표시 이름</string>
+    <string name="label_rom_config_gba_slot">GBA 슬롯</string>
+    <string name="label_rom_config_gba_rom_path">GBA ROM 경로</string>
+    <string name="label_rom_config_gba_save_path">GBA 세이브 경로</string>
+    <string name="rom_details_configuration_tab">설정</string>
+
+    <string name="theme_option_light">밝게</string>
+    <string name="theme_option_dark">어둡게</string>
+    <string name="theme_option_system_default">시스템 기본값</string>
+
+    <string name="notification_channel_background_tasks">백그라운드 작업</string>
+
+    <string name="top_screen">위 화면</string>
+    <string name="bottom_screen">아래 화면</string>
+    <string name="custom_layout">사용자 배치</string>
+    <string name="input_left">왼쪽</string>
+    <string name="input_right">오른쪽</string>
+    <string name="input_up">위</string>
+    <string name="input_down">아래</string>
+    <string name="input_left_joy">스틱 왼쪽</string>
+    <string name="input_right_joy">스틱 오른쪽</string>
+    <string name="input_up_joy">스틱 위</string>
+    <string name="input_down_joy">스틱 아래</string>
+    <string name="input_start">스타트</string>
+    <string name="input_select">셀렉트</string>
+    <string name="input_lid">덮개 열기/닫기</string>
+    <string name="input_pause">일시정지</string>
+    <string name="input_fast_forward">빨리 감기 (켜기/끄기)</string>
+    <string name="input_microphone">마이크 켜기/끄기</string>
+    <string name="input_toggle_soft_input">화면 버튼 보이기/숨기기</string>
+    <string name="input_dpad">십자키</string>
+    <string name="input_abxy_buttons">ABXY 버튼</string>
+    <string name="input_swap_screens">화면 바꾸기</string>
+    <string name="input_quick_save">빠른 저장</string>
+    <string name="input_quick_load">빠른 불러오기</string>
+
+    <string name="layouts">화면 배치</string>
+    <string name="layouts_summary">사용자 화면 배치 관리</string>
+    <string name="action_layouts_new">새 배치</string>
+    <string name="default_layout_name">기본</string>
+    <string name="custom_layout_default_name">내 배치</string>
+    <string name="use_global_layout">전체 배치 사용</string>
+    <string name="use_global_preference">전체 설정 사용</string>
+    <string name="layout_deleted">배치 삭제됨</string>
+    <string name="named_layout_deleted">배치 \"%1$s\" 삭제됨</string>
+
+    <string name="layout_editor">배치 편집기</string>
+    <string name="add_component">요소 추가</string>
+    <string name="no_more_components">더 추가할 요소가 없습니다</string>
+    <string name="label_size">크기</string>
+    <string name="label_width">너비</string>
+    <string name="label_height">높이</string>
+    <string name="label_alpha">투명도</string>
+    <string name="label_aspect_ratio">화면 비율:</string>
+    <string name="aspect_ratio_4_3">4:3 (원본)</string>
+    <string name="aspect_ratio_16_9">16:9 (와이드)</string>
+    <string name="aspect_ratio_unrestricted">제한 없음</string>
+    <string name="keep_ds_ratio">DS 화면 비율 유지</string>
+    <string name="above_other_screen">다른 화면 위에</string>
+    <string name="center_horizontal">가로 가운데</string>
+    <string name="center_vertical">세로 가운데</string>
+    <string name="editing_internal_layout">내부 화면 배치 편집 중</string>
+    <string name="editing_external_layout">외부 화면 배치 편집 중</string>
+    <string name="menu">메뉴</string>
+    <string name="properties">속성</string>
+    <string name="revert_changes">변경 취소</string>
+    <string name="reset_default">기본값으로 초기화</string>
+    <string name="exit_without_saving">저장하지 않고 나가기</string>
+    <string name="save_and_exit">저장하고 나가기</string>
+    <string name="layout_name">배치 이름</string>
+    <string name="layout_orientation">배치 방향</string>
+    <string name="layout_use_default_opacity">기본 불투명도 사용</string>
+    <string name="layout_opacity">배치 불투명도</string>
+    <string name="layout_background_load_failed">배경을 불러오지 못했습니다</string>
+
+    <string name="layout_background_title">배치 배경</string>
+    <string name="background">배경</string>
+    <string name="backgrounds">배경</string>
+    <string name="background_mode">배경 모드</string>
+    <string name="action_backgrounds_new">새 배경</string>
+    <string name="background_name">배경 이름</string>
+    <string name="background_deleted">배경 삭제됨</string>
+    <string name="background_add_processing_failed">선택한 배경 이미지를 처리하지 못했습니다. 파일이 손상되지 않았는지 확인하세요.</string>
+
+    <string name="retro_achievements_login_description">RetroAchievements에 로그인하면 이 게임에서 얻을 수 있는 업적을 볼 수 있습니다!</string>
+    <string name="login_with_retro_achievements">RetroAchievements로 로그인</string>
+    <string name="login">로그인</string>
+    <string name="retroachievements_login_summary">RetroAchievements에 로그인하고 플레이하며 업적을 얻으세요!</string>
+    <string name="retroachievements_login_status">%1$s(으)로 로그인됨</string>
+    <string name="retroachievements_login_expired_status">RetroAchievements 로그인이 만료되었습니다. 눌러서 다시 로그인하세요</string>
+    <string name="retroachievements_logout">로그아웃</string>
+    <string name="retroachievements_logout_confirmation">RetroAchievements에서 로그아웃할까요? 플레이하는 동안 업적을 얻을 수 없게 됩니다.</string>
+    <string name="retro_achievements_login_error">로그인 중 문제가 발생했습니다. 아이디와 비밀번호, 인터넷 연결을 확인하세요</string>
+    <string name="retro_achievements_login_error_short">로그인 중 문제가 발생했습니다</string>
+    <string name="retro_achievements_load_error">이 게임의 업적을 불러오지 못했습니다. 인터넷 연결을 확인하고 나중에 다시 시도하세요</string>
+    <string name="retro_achievements_no_achievements">이 게임에는 RetroAchievements 업적이 없습니다</string>
+    <string name="retro_achievements_relaunch_to_apply_settings">새 RetroAchievements 설정을 적용하려면 ROM을 다시 실행하세요</string>
+    <string name="retro_achievements_pending_unlocks">달성 대기 중</string>
+    <string name="retro_achievements_active_challenges">진행 중인 도전</string>
+    <string name="retro_achievements_recently_unlokced">최근 달성</string>
+    <string name="retro_achievements_almost_there">거의 다 왔어요</string>
+    <string name="retro_achievements_locked">잠김</string>
+    <string name="retro_achievements_unlocked">달성</string>
+    <string name="username">아이디</string>
+    <string name="password">비밀번호</string>
+    <string name="retry">다시 시도</string>
+    <string name="points_abbreviated">점</string>
+    <string name="points">점수</string>
+    <string name="completed">완료</string>
+    <string name="ra_mode_hardcore">하드코어</string>
+    <string name="ra_mode_softcore">소프트코어</string>
+    <string name="ra_base_set">기본 세트</string>
+    <string name="view_achievement">업적 보기</string>
+    <string name="completed_achievements"><b>%2$d</b>개 중 <b>%1$d</b>개 (%3$d%%)</string>
+    <string name="submitting_achievements">RetroAchievements 전송 중…</string>
+    <string name="achievements_loaded">업적 불러옴</string>
+    <string name="achievements_unlocked_compact">달성: %1$d/%2$d</string>
+    <string name="game_has_no_achievements">이 게임에는 업적이 없습니다</string>
+    <string name="achievements_failed_load">업적을 불러오지 못했습니다!</string>
+    <string name="achievements_failed_load_tip">인터넷에 연결되어 있는지 확인하세요</string>
+    <string name="achievements_login_expired">RetroAchievements 로그인 만료!</string>
+    <string name="achievements_login_expired_tip">RetroAchievements를 쓰려면 다시 로그인하세요</string>
+    <string name="achievement_unlocked">업적 달성!</string>
+    <string name="achievement_missable">놓칠 수 있음</string>
+    <string name="achievement_missable_description">한 번 플레이하는 동안 놓칠 수 있는 업적입니다</string>
+    <string name="challenge_started">도전 시작</string>
+    <string name="leaderboard_attempt_started">순위표 도전 시작!</string>
+    <string name="leaderboard_submission_info">%1$s • %3$d명 중 %2$d위</string>
+    <string name="game_completed">%1$s 완료</string>
+    <string name="game_mastered">%1$s 마스터</string>
+    <string name="retroachievements_unsynchronized_data">동기화되지 않은 RetroAchievements 데이터</string>
+    <string name="retroachievements_unsynchronized_data_info">동기화되지 않은 RetroAchievements 데이터가 있습니다. 다음 작업이 대기 중입니다:</string>
+    <plurals name="retroachievements_pending_achievement_unlocks">
+        <item quantity="other">업적 달성 %d건</item>
+    </plurals>
+    <plurals name="retroachievements_pending_leaderboard_entries">
+        <item quantity="other">순위표 기록 %d건</item>
+    </plurals>
+    <string name="retroachievements_unsynchronized_data_connect_internet">데이터를 동기화하려면 인터넷에 연결하세요.</string>
+    <string name="retroachievements_unsynchronized_data_loss_info">지금 나가면 이 데이터는 사라집니다!</string>
+    <string name="retroachievements_unsynchronized_data_synchronized">모든 데이터를 동기화했습니다!</string>
+    <string name="retroachievements_unsynchronized_data_exiting">이제 에뮬레이터를 종료합니다.</string>
+
+    <string-array name="fast_forward_speed_multiplier_options">
+        <item>무제한</item>
+        <item>1.5배</item>
+        <item>2배</item>
+        <item>3배</item>
+        <item>4배</item>
+        <item>8배</item>
+    </string-array>
+
+    <string-array name="rom_icon_filtering_options">
+        <item>없음 (픽셀 그대로)</item>
+        <item>선형 (부드럽게)</item>
+    </string-array>
+
+    <string-array name="game_runtime_console_type_options">
+        <item>기본값</item>
+        <item>@string/console_ds</item>
+        <item>@string/console_dsi</item>
+    </string-array>
+
+    <string-array name="firmware_settings_language_options">
+        <item>영어</item>
+        <item>프랑스어</item>
+        <item>독일어</item>
+        <item>이탈리아어</item>
+        <item>스페인어</item>
+        <item>일본어</item>
+    </string-array>
+
+    <string-array name="game_runtime_mic_source_options">
+        <item>기본값</item>
+        <item>없음</item>
+        <item>바람 불기</item>
+        <item>기기 마이크</item>
+    </string-array>
+
+    <string-array name="gba_slot_options">
+        <item>없음</item>
+        <item>GBA ROM</item>
+        <item>진동 팩</item>
+        <item>메모리 확장 팩</item>
+        <item>모션 팩 (홈브루)</item>
+        <item>모션 팩 (정품)</item>
+    </string-array>
+
+    <string-array name="fps_counter_position_options">
+        <item>숨김</item>
+        <item>왼쪽 위</item>
+        <item>가운데 위</item>
+        <item>오른쪽 위</item>
+        <item>왼쪽 아래</item>
+        <item>가운데 아래</item>
+        <item>오른쪽 아래</item>
+    </string-array>
+
+    <string-array name="video_renderer_options">
+        <item>소프트웨어</item>
+        <item>OpenGL</item>
+        <item>Compute</item>
+    </string-array>
+
+    <string-array name="video_internal_resolution_options">
+        <item>1배 원본 (256x192)</item>
+        <item>2배 (512x384)</item>
+        <item>3배 (768x576)</item>
+        <item>4배 (1024x768)</item>
+        <item>5배 (1280x960)</item>
+        <item>6배 (1536x1152)</item>
+        <item>7배 (1792x1344)</item>
+        <item>8배 (2048x1536)</item>
+    </string-array>
+
+    <string-array name="video_filtering_options">
+        <item>없음</item>
+        <item>선형</item>
+        <item>2xBR</item>
+        <item>HQ2X</item>
+        <item>HQ4X</item>
+        <item>Quilez</item>
+        <item>LCD</item>
+    </string-array>
+
+    <string-array name="dsi_camera_source_options">
+        <item>검은 화면</item>
+        <item>기기 카메라</item>
+        <item>고정 이미지</item>
+    </string-array>
+
+    <string-array name="audio_interpolation_options">
+        <item>없음</item>
+        <item>선형</item>
+        <item>코사인</item>
+        <item>큐빅</item>
+    </string-array>
+
+    <string-array name="audio_bitrate_options">
+        <item>자동</item>
+        <item>10비트</item>
+        <item>16비트</item>
+    </string-array>
+
+    <string-array name="audio_latency_options">
+        <item>낮음 (느린 기기)</item>
+        <item>보통</item>
+        <item>높음 (빠른 기기)</item>
+    </string-array>
+
+    <string-array name="mic_source_options">
+        <item>없음</item>
+        <item>바람 불기</item>
+        <item>기기 마이크</item>
+    </string-array>
+
+    <string-array name="soft_input_behaviour_options">
+        <item>항상 표시</item>
+        <item>컨트롤러 연결 시 게임 버튼 숨기기</item>
+        <item>컨트롤러 연결 시 지정된 버튼 숨기기</item>
+        <item>항상 숨기기</item>
+    </string-array>
+
+    <string-array name="soft_input_behaviour_descriptions">
+        <item>현재 배치에 있는 화면 버튼을 항상 표시합니다.</item>
+        <item>컨트롤러가 연결되면 게임 버튼(A B X Y, 십자키, L, R, 스타트, 셀렉트)을 숨깁니다. 배치에 있는 다른 버튼은 그대로 보입니다.</item>
+        <item>컨트롤러가 연결되면 그 컨트롤러에 지정된 버튼을 모두 숨깁니다. 컨트롤러에 지정되지 않은 다른 버튼은 그대로 보입니다.</item>
+        <item>배치와 상관없이 화면 버튼을 항상 숨깁니다.</item>
+    </string-array>
+
+    <string-array name="save_state_locations">
+        <item>세이브 파일 폴더</item>
+        <item>ROM 폴더</item>
+        <item>앱 내부 폴더</item>
+    </string-array>
+
+    <string-array name="layout_orientation_options">
+        <item>시스템 설정 따르기</item>
+        <item>세로</item>
+        <item>가로</item>
+    </string-array>
+
+    <string-array name="background_portrait_mode_options">
+        <item>늘이기</item>
+        <item>가운데 맞춤</item>
+        <item>위쪽 맞춤</item>
+        <item>왼쪽 맞춤</item>
+        <item>아래쪽 맞춤</item>
+        <item>오른쪽 맞춤</item>
+    </string-array>
+
+    <string-array name="rewind_window_position_options">
+        <item>위</item>
+        <item>아래</item>
+    </string-array>
+
+    <string name="no_connection_methods_available">이 기기에서 쓸 수 있는 연결 방법이 없습니다</string>
+    <string name="multiplayer_role_title">멀티플레이</string>
+    <string name="multiplayer_role_host">방 만들기</string>
+    <string name="multiplayer_role_join">참가하기</string>
+    <string name="multiplayer_connection_method_title">연결 방법</string>
+    <string name="multiplayer_discovered_peers_title">참가할 수 있는 방</string>
+    <string name="multiplayer_searching">찾는 중…</string>
+    <string name="multiplayer_connecting">연결 중…</string>
+    <string name="multiplayer_starting">세션 시작 중…</string>
+    <string name="multiplayer_discovering">주변 기기 찾는 중…</string>
+    <string name="multiplayer_connected">연결됨</string>
+    <string name="multiplayer_error_connection_failed">연결 실패</string>
+    <string name="multiplayer_error_discovery_failed">기기 찾기 실패</string>
+    <string name="multiplayer_error_lan_init_failed">LAN 세션을 시작하지 못했습니다</string>
+    <string name="multiplayer_error_permission_denied">필요한 권한이 허용되지 않았습니다</string>
+    <string name="app_language">언어</string>
+    <string name="app_language_system">시스템 기본값</string>
+</resources>

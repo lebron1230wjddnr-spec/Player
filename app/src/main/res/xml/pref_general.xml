@@ -4,6 +4,16 @@
         xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <ListPreference
+            android:key="app_language"
+            android:title="@string/app_language"
+            android:summary="%s"
+            android:persistent="false"
+            app:iconSpaceReserved="false"
+            android:entries="@array/app_language_options"
+            android:entryValues="@array/app_language_values"
+            android:defaultValue="" />
+
+    <ListPreference
             android:key="theme"
             android:title="@string/theme"
             android:summary="%s"
