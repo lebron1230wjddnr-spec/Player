@@ -24,8 +24,10 @@ static void testFillScreenRed() {
     std::printf("[테스트] 위 화면을 빨간색으로 채우는 프로그램\n");
     std::vector<uint32_t> code = {
         0xE3A00301, // MOV r0, #0x04000000      ; I/O 시작 주소
-        0xE3A01802, // MOV r1, #0x00020000      ; DISPCNT 모드2 = VRAM 직접 표시
+        0xE3A01802, // MOV r1, #0x00020000      ; DISPCNT 모드2 = VRAM 직접 표시 (뱅크 A)
         0xE5801000, // STR r1, [r0]
+        0xE3A01080, // MOV r1, #0x80
+        0xE5C01240, // STRB r1, [r0, #0x240]   ; VRAMCNT_A = 켜기, LCDC 연결
         0xE3A02668, // MOV r2, #0x06800000      ; VRAM 뱅크 A
         0xE3A0301F, // MOV r3, #0x1F            ; 빨강 (RGB555)
         0xE1833803, // ORR r3, r3, r3, LSL #16  ; 픽셀 2개 한번에
@@ -324,6 +326,67 @@ static void testLz77() {
     CHECK(std::strcmp(out, "ABABABAB") == 0);
 }
 
+static void testVramBanks() {
+    std::printf("[테스트] VRAM 뱅크 연결 (용도별 주소 바꾸기)\n");
+    nds::Nds emu;
+    emu.bus9.write8(0x04000240, 0x80);                       // A → LCDC (0x06800000)
+    emu.bus9.write16(0x06800010, 0x1234);
+    CHECK(emu.bus9.read16(0x06800010) == 0x1234);
+    emu.bus9.write8(0x04000240, 0x80 | (1 << 3) | 1);        // A → 엔진A 배경, 위치 1 (0x06020000)
+    CHECK(emu.bus9.read16(0x06800010) == 0);                 // LCDC에서는 사라짐
+    CHECK(emu.bus9.read16(0x06020010) == 0x1234);            // 배경 주소에서 같은 데이터가 보임
+    CHECK(emu.bus9.read16(0x06000010) == 0);                 // 위치 0은 비어 있음
+    emu.bus9.write8(0x06020010, 0xFF);                       // VRAM 8비트 쓰기는 무시됨
+    CHECK(emu.bus9.read16(0x06020010) == 0x1234);
+    emu.bus9.write8(0x04000242, 0x82);                       // C → ARM7 메모리
+    emu.bus7.write32(0x06000000, 0xDEADBEEF);
+    CHECK(emu.bus7.read32(0x06000000) == 0xDEADBEEFu);
+    CHECK(emu.bus7.read8(0x04000240) & 1);                   // VRAMSTAT: C가 ARM7에 연결됨
+    CHECK(emu.mem.vram.bank[2][0] == 0xEF);
+}
+
+static void testSharedWram() {
+    std::printf("[테스트] 공유 WRAM 나누기 (WRAMCNT)\n");
+    nds::Nds emu;
+    emu.bus9.write8(0x04000247, 1);                          // ARM9 = 뒤 16KB, ARM7 = 앞 16KB
+    emu.bus9.write32(0x03000000, 0x11111111);
+    emu.bus7.write32(0x03000000, 0x22222222);
+    CHECK(emu.mem.sharedWram[0x4000] == 0x11);
+    CHECK(emu.mem.sharedWram[0] == 0x22);
+    emu.bus9.write8(0x04000247, 3);                          // 모두 ARM7
+    CHECK(emu.bus9.read32(0x03000000) == 0);                 // ARM9에게는 안 보임 (DTCM 꺼진 상태)
+}
+
+static void testDma() {
+    std::printf("[테스트] DMA 즉시 복사 / 채우기 / VBlank 반복\n");
+    nds::Nds emu;
+    std::string err;
+    CHECK(emu.loadRom(makeRom({0xEAFFFFFE}), err));
+    for (int i = 0; i < 8; ++i) emu.bus9.write32(0x02100000 + i * 4, 0x100 + i);
+    // ① 즉시 복사 8워드 (32비트)
+    emu.bus9.write32(0x040000B0, 0x02100000);
+    emu.bus9.write32(0x040000B4, 0x02200000);
+    emu.bus9.write32(0x040000B8, 8 | (1u << 26) | 0x80000000u);
+    CHECK(emu.bus9.read32(0x0220001C) == 0x107);
+    CHECK(!(emu.bus9.read32(0x040000B8) & 0x80000000u));    // 끝나면 꺼짐
+    // ② 고정 주소에서 채우기 (16비트, 소스 고정)
+    emu.bus9.write32(0x040000BC, 0x02100000);
+    emu.bus9.write32(0x040000C0, 0x02300000);
+    emu.bus9.write32(0x040000C4, 4 | (2u << 23) | 0x80000000u);
+    CHECK(emu.bus9.read16(0x02300006) == 0x100);
+    // ③ VBlank마다 반복, 끝나면 인터럽트
+    emu.bus9.write32(0x040000C8, 0x02100000);
+    emu.bus9.write32(0x040000CC, 0x02380100);
+    emu.bus9.write32(0x040000D0, 1 | (1u << 26) | (3u << 21) | (1u << 25) | (1u << 27) | (1u << 30) | 0x80000000u);
+    CHECK(emu.bus9.read32(0x02380100) == 0);                 // 아직 VBlank 전
+    emu.runFrame();
+    CHECK(emu.bus9.read32(0x02380100) == 0x100);             // 첫 VBlank: 첫 워드 복사
+    emu.runFrame();
+    CHECK(emu.bus9.read32(0x02380100) == 0x101);             // 다음 VBlank: 소스는 이어서, 목적지는 처음으로(재시작)
+    CHECK(emu.mem.io9.irqFlags & (nds::IrqDma0 << 2));
+    CHECK(emu.bus9.read32(0x040000D0) & 0x80000000u);        // 반복 DMA는 켜진 채 유지
+}
+
 int main() {
     testFillScreenRed();
     testFlags();
@@ -339,6 +402,9 @@ int main() {
     testIpc();
     testDividerAndTcm();
     testLz77();
+    testVramBanks();
+    testSharedWram();
+    testDma();
     std::printf(failures ? "\n실패 %d건\n" : "\n모든 테스트 통과\n", failures);
     return failures ? 1 : 0;
 }

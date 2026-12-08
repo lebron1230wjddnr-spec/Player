@@ -3,25 +3,30 @@
 
 namespace nds {
 
-std::vector<uint8_t>* CpuBus::region(uint32_t a, uint32_t& off) {
+uint8_t* CpuBus::ptr(uint32_t a) {
     if (isArm9) {   // ARM9 내부 고속 메모리가 다른 영역보다 우선
-        if (mem.itcmOn && a < mem.itcmSize) { off = a & 0x7FFF; return &mem.itcm; }
-        if (mem.dtcmOn && a >= mem.dtcmBase && a - mem.dtcmBase < mem.dtcmSize) {
-            off = (a - mem.dtcmBase) & 0x3FFF; return &mem.dtcm;
-        }
+        if (mem.itcmOn && a < mem.itcmSize) return &mem.itcm[a & 0x7FFF];
+        if (mem.dtcmOn && a >= mem.dtcmBase && a - mem.dtcmBase < mem.dtcmSize) return &mem.dtcm[(a - mem.dtcmBase) & 0x3FFF];
     }
     switch (a >> 24) {
-    case 0x02: off = a & 0x3FFFFF; return &mem.mainRam;              // 4MB, 미러링
-    case 0x03:
-        if (!isArm9 && a >= 0x03800000) { off = a & 0xFFFF; return &mem.arm7Wram; }
-        off = a & 0x7FFF; return &mem.sharedWram;                      // [단순화] WRAMCNT 분배 무시
-    case 0x05: if (isArm9) { off = a & 0x7FF; return &mem.palette; } break;
-    case 0x06:
-        if (isArm9 && a >= 0x06800000 && a < 0x06820000) { off = a & 0x1FFFF; return &mem.vramA; }
-        break; // TODO: 나머지 VRAM 뱅크 B~I와 BG/OBJ 매핑
-    case 0x07: if (isArm9) { off = a & 0x7FF; return &mem.oam; } break;
+    case 0x02: return &mem.mainRam[a & 0x3FFFFF];                     // 4MB, 미러링
+    case 0x03: {
+        if (!isArm9 && a >= 0x03800000) return &mem.arm7Wram[a & 0xFFFF];
+        // 공유 WRAM: WRAMCNT 설정에 따라 ARM9/ARM7이 나눠 가짐
+        uint32_t off = a & 0x7FFF;
+        switch (mem.wramCnt & 3) {
+        case 0: if (isArm9) return &mem.sharedWram[off]; break;
+        case 1: return &mem.sharedWram[(isArm9 ? 0x4000 : 0) + (off & 0x3FFF)];
+        case 2: return &mem.sharedWram[(isArm9 ? 0 : 0x4000) + (off & 0x3FFF)];
+        case 3: if (!isArm9) return &mem.sharedWram[off]; break;
+        }
+        return isArm9 ? nullptr : &mem.arm7Wram[a & 0xFFFF];            // ARM7은 빈 자리에 자기 WRAM이 보임
     }
-    return nullptr; // TODO: BIOS, 게임카드 버스
+    case 0x05: if (isArm9) return &mem.palette[a & 0x7FF]; break;
+    case 0x06: return isArm9 ? mem.vram.cpuPtr9(a) : mem.vram.cpuPtr7(a);
+    case 0x07: if (isArm9) return &mem.oam[a & 0x7FF]; break;
+    }
+    return nullptr; // TODO: BIOS, 게임카드 버스(GBA 슬롯)
 }
 
 static inline uint32_t merge(uint32_t old, uint32_t v, uint32_t mask) { return (old & ~mask) | (v & mask); }
@@ -78,6 +83,19 @@ void Memory::tickTimers(int cycles) {
     }
 }
 
+// ─────────────── DMA 설정 쓰기 ───────────────
+void Memory::writeDmaCnt(bool arm9, int ch, uint32_t v, uint32_t mask) {
+    Dma& d = (arm9 ? io9 : io7).dma[ch];
+    bool wasOn = d.cnt & 0x80000000u;
+    d.cnt = merge(d.cnt, v, mask);
+    if (!wasOn && (d.cnt & 0x80000000u)) {                   // 켜지는 순간 시작 위치를 기억
+        d.curSrc = d.src;
+        d.curDst = d.dst;
+        unsigned mode = arm9 ? (d.cnt >> 27) & 7 : (d.cnt >> 28) & 3;
+        if (mode == 0 && startDma) startDma(arm9, ch);       // '즉시' 모드 → 바로 복사
+    }
+}
+
 // ─────────────── 나눗셈기 / 제곱근 (값을 쓰는 즉시 계산, '계산 중' 상태 없음 [단순화]) ───────────────
 void Memory::updateDivider() {
     int64_t num = divNumer, den = divDenom;
@@ -110,6 +128,9 @@ uint32_t Memory::ioRead32(uint32_t a, bool arm9) {
         const Timer& t = io.timers[(a >> 2) & 3];
         return uint16_t(t.counter) | (uint32_t(t.control) << 16);
     }
+    case 0x040000B0: case 0x040000BC: case 0x040000C8: case 0x040000D4: return io.dma[(a - 0x040000B0) / 12].src;
+    case 0x040000B4: case 0x040000C0: case 0x040000CC: case 0x040000D8: return io.dma[(a - 0x040000B4) / 12].dst;
+    case 0x040000B8: case 0x040000C4: case 0x040000D0: case 0x040000DC: return io.dma[(a - 0x040000B8) / 12].cnt;
     case 0x04000130: return keyinput;
     case 0x04000134: return arm9 ? 0 : (uint32_t(extkeyin) << 16);
     case 0x04000180: {                                               // IPCSYNC: 상대 출력이 내 입력
@@ -120,6 +141,12 @@ uint32_t Memory::ioRead32(uint32_t a, bool arm9) {
     case 0x04000208: return io.ime;
     case 0x04000210: return io.ie;
     case 0x04000214: return io.irqFlags;
+    case 0x04000240:                                                 // VRAMCNT A~D / ARM7: VRAMSTAT, WRAMSTAT
+        if (arm9) return vram.cnt[0] | (vram.cnt[1] << 8) | (vram.cnt[2] << 16) | (uint32_t(vram.cnt[3]) << 24);
+        return vram.vramStat() | (uint32_t(wramCnt) << 8);
+    case 0x04000244:
+        return arm9 ? (vram.cnt[4] | (vram.cnt[5] << 8) | (vram.cnt[6] << 16) | (uint32_t(wramCnt) << 24)) : 0;
+    case 0x04000248: return arm9 ? (vram.cnt[7] | (vram.cnt[8] << 8)) : 0;
     case 0x04000300: return 1;                                       // POSTFLG: 부팅 완료
     case 0x04100000: {                                               // IPC FIFO 받기: 상대 우편함에서 꺼냄
         CpuIo& other = arm9 ? io7 : io9;
@@ -165,6 +192,14 @@ void Memory::ioWrite32(uint32_t a, uint32_t v, uint32_t mask, bool arm9) {
         return;
     case 0x04000100: case 0x04000104: case 0x04000108: case 0x0400010C:
         writeTimer(io, int((a >> 2) & 3), v, mask); return;
+    case 0x040000B0: case 0x040000BC: case 0x040000C8: case 0x040000D4: {
+        Dma& d = io.dma[(a - 0x040000B0) / 12]; d.src = merge(d.src, v, mask); return;
+    }
+    case 0x040000B4: case 0x040000C0: case 0x040000CC: case 0x040000D8: {
+        Dma& d = io.dma[(a - 0x040000B4) / 12]; d.dst = merge(d.dst, v, mask); return;
+    }
+    case 0x040000B8: case 0x040000C4: case 0x040000D0: case 0x040000DC:
+        writeDmaCnt(arm9, int((a - 0x040000B8) / 12), v, mask); return;
     case 0x04000130: case 0x04000134: return;                        // 버튼 상태는 읽기 전용
     case 0x04000180:
         if (mask & 0xFF00) {
@@ -205,13 +240,23 @@ void Memory::ioWrite32(uint32_t a, uint32_t v, uint32_t mask, bool arm9) {
         case 0x040002B0: sqrtCnt = uint16_t(merge(sqrtCnt, v, mask & 1)); updateSqrt(); return;
         case 0x040002B8: sqrtParam = merge(uint32_t(sqrtParam), v, mask) | (sqrtParam & 0xFFFFFFFF00000000ull); updateSqrt(); return;
         case 0x040002BC: sqrtParam = (uint64_t(merge(uint32_t(sqrtParam >> 32), v, mask)) << 32) | uint32_t(sqrtParam); updateSqrt(); return;
+        case 0x04000240: case 0x04000244: case 0x04000248:            // VRAM 뱅크 연결 설정 (바이트마다 뱅크 1개)
+            for (int i = 0; i < 4; ++i) {
+                if (!(mask & (0xFFu << (8 * i)))) continue;
+                uint8_t b = uint8_t(v >> (8 * i));
+                int idx = int((a - 0x04000240) + i);              // 0~3: A~D, 4~6: E~G, 7: WRAMCNT, 8~9: H~I
+                if (idx == 7) wramCnt = b & 3;
+                else if (idx < 7) vram.setCnt(idx, b);
+                else if (idx < 10) vram.setCnt(idx - 1, b);
+            }
+            return;
         case 0x04000304: powcnt1 = uint16_t(merge(powcnt1, v, mask)); return;
         case 0x04001000: dispcntB = merge(dispcntB, v, mask); return;
         }
     }
     uint32_t key = a | (arm9 ? 0 : 1u);                              // 주소 끝 비트로 CPU 구분
     otherIo[key] = merge(otherIo[key], v, mask);
-    // TODO: DMA, SPI(터치/펌웨어), RTC, 사운드, 게임카드, VRAM 뱅크 설정(VRAMCNT)
+    // TODO: SPI(터치/펌웨어), RTC, 사운드, 게임카드
 }
 
 } // namespace nds
