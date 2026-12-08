@@ -20,6 +20,6 @@ struct RomInfo {
 };
 
 // 성공하면 true. 실패하면 err에 한국어 이유
-bool parseRomHeader(const std::vector<uint8_t>& rom, RomInfo& out, std::string& err);
+bool parseRomHeader(const uint8_t* rom, size_t size, RomInfo& out, std::string& err);
 
 } // namespace nds

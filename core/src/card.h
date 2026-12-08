@@ -14,7 +14,8 @@ namespace nds {
 class Card {
 public:
     // ── ROM ──
-    const std::vector<uint8_t>* rom = nullptr;
+    const uint8_t* rom = nullptr;                   // ROM 전체 (파일을 메모리에 '연결'만 한 것, 복사 아님)
+    size_t romSize = 0;
     uint32_t romCtrl = 0;
     uint8_t command[8] = {};
     bool transferActive() const { return romCtrl & 0x80000000u; }

@@ -17,6 +17,8 @@ object NativeCore {
 
     /** 성공하면 null, 실패하면 오류 메시지 */
     external fun loadRom(data: ByteArray): String?
+    /** 파일 디스크립터로 불러오기(큰 ROM용, 복사 없이 mmap). 성공하면 null */
+    external fun loadRomFd(fd: Int): String?
     external fun runFrame()
     external fun copyScreens(top: IntArray, bottom: IntArray)
     external fun setKeys(mask: Int)

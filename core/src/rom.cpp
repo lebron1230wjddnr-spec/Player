@@ -3,9 +3,9 @@
 
 namespace nds {
 
-static uint32_t rd32(const std::vector<uint8_t>& b, size_t o) { uint32_t v; std::memcpy(&v, &b[o], 4); return v; }
+static uint32_t rd32(const uint8_t* b, size_t o) { uint32_t v; std::memcpy(&v, &b[o], 4); return v; }
 
-static std::string cleanText(const std::vector<uint8_t>& b, size_t o, size_t n) {
+static std::string cleanText(const uint8_t* b, size_t o, size_t n) {
     std::string s;
     for (size_t i = 0; i < n && b[o + i]; ++i) s += (b[o + i] >= 0x20 && b[o + i] < 0x7F) ? char(b[o + i]) : '?';
     return s;
@@ -13,8 +13,8 @@ static std::string cleanText(const std::vector<uint8_t>& b, size_t o, size_t n) 
 
 static bool inMainRam(uint32_t a, uint32_t size) { return a >= 0x02000000 && uint64_t(a) + size <= 0x02400000; }
 
-bool parseRomHeader(const std::vector<uint8_t>& rom, RomInfo& out, std::string& err) {
-    if (rom.size() < 0x200) { err = "파일이 너무 작습니다 (DS 헤더 512바이트보다 작음)"; return false; }
+bool parseRomHeader(const uint8_t* rom, size_t romSize, RomInfo& out, std::string& err) {
+    if (romSize < 0x200) { err = "파일이 너무 작습니다 (DS 헤더 512바이트보다 작음)"; return false; }
     out.title = cleanText(rom, 0x000, 12);
     out.gameCode = cleanText(rom, 0x00C, 4);
     auto load = [&](size_t o, CpuImage& c) {
@@ -26,7 +26,7 @@ bool parseRomHeader(const std::vector<uint8_t>& rom, RomInfo& out, std::string& 
 
     for (auto* c : {&out.arm9, &out.arm7}) {
         const char* who = (c == &out.arm9) ? "ARM9" : "ARM7";
-        if (c->size == 0 || uint64_t(c->romOffset) + c->size > rom.size()) {
+        if (c->size == 0 || uint64_t(c->romOffset) + c->size > romSize) {
             err = std::string(who) + " 코드 위치가 파일 범위를 벗어납니다 (손상된 파일이거나 DS ROM이 아님)";
             return false;
         }

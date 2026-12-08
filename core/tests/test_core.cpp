@@ -502,6 +502,30 @@ static void testCardRead() {
     CHECK(emu.mem.io9.irqFlags & nds::IrqCardDone);
 }
 
+static void testRomFromFile() {
+    std::printf("[테스트] 파일에서 ROM 불러오기(mmap): 복사 없이 연결 + 카드 읽기\n");
+    auto rom = makeBigRom();
+    const char* path = "/tmp/ndsemu_test_rom.nds";
+    FILE* f = std::fopen(path, "wb");
+    CHECK(f != nullptr);
+    if (!f) return;
+    std::fwrite(rom.data(), 1, rom.size(), f);
+    std::fclose(f);
+    nds::Nds emu;
+    std::string err;
+    CHECK(emu.loadRomPath(path, err));
+    CHECK(emu.info().title == "TEST ROM");
+    emu.bus9.write16(0x040001A0, 0x8000);
+    cardCommandRead(emu, 0x9000);
+    uint32_t first = emu.bus9.read32(0x04100010);
+    CHECK(first == (rom[0x9000] | (rom[0x9001] << 8) | (rom[0x9002] << 16) | (uint32_t(rom[0x9003]) << 24)));
+    // 두 번째 ROM으로 바꿔 불러도 문제없어야 함 (이전 연결 해제)
+    CHECK(emu.loadRomPath(path, err));
+    emu.runFrame();
+    CHECK(!emu.loadRomPath("/tmp/없는파일.nds", err));
+    std::remove(path);
+}
+
 static void testCardDma() {
     std::printf("[테스트] 게임카드: 카드 DMA로 자동 복사\n");
     nds::Nds emu;
@@ -767,6 +791,7 @@ int main() {
     testBlendWindowBrightness();
     testBitmapBgAndEngineB();
     testCardRead();
+    testRomFromFile();
     testCardDma();
     testSaveEeprom();
     testTouchAndFirmware();

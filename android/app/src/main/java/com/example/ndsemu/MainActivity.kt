@@ -20,7 +20,7 @@ import android.widget.Toast
 import java.io.File
 
 /**
- * 흐름: [ROM 열기] → 파일 선택기 → 바이트 읽기 → NativeCore.loadRom
+ * 흐름: [ROM 열기] → 파일 선택기 → (백그라운드) 파일 디스크립터로 mmap → NativeCore.loadRomFd
  *       → 에뮬 스레드가 1/60초마다 runFrame → 화면 복사 → DualScreenView에 그림
  */
 class MainActivity : Activity() {
@@ -49,12 +49,26 @@ class MainActivity : Activity() {
             }
         }
 
+        // 화면 선택: 누를 때마다 두 화면 → 위만 → 아래만 순서로 바뀜 (설정은 기억됨)
+        val prefs = getSharedPreferences("settings", MODE_PRIVATE)
+        screens.mode = runCatching { DualScreenView.Mode.valueOf(prefs.getString("screenMode", "BOTH")!!) }
+            .getOrDefault(DualScreenView.Mode.BOTH)
+        val modeButton = Button(this).apply {
+            text = screens.mode.label
+            setOnClickListener {
+                val modes = DualScreenView.Mode.values()
+                screens.mode = modes[(screens.mode.ordinal + 1) % modes.size]
+                text = screens.mode.label
+                prefs.edit().putString("screenMode", screens.mode.name).apply()
+            }
+        }
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
             addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                addView(openButton); addView(statusText)
+                addView(openButton); addView(modeButton); addView(statusText)
             })
             addView(screens, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(buildControls())
@@ -95,18 +109,45 @@ class MainActivity : Activity() {
         if (requestCode == REQ_OPEN_ROM && resultCode == RESULT_OK && uri != null) loadRom(uri)
     }
 
+    @Volatile private var loading = false
+
+    /**
+     * 예전 방식(파일 전체를 바이트 배열로 읽기)은 512MB 게임에서
+     * UI 스레드가 수십 초 막히고 메모리가 2배(1GB+) 필요 → 앱이 멈추거나 강제 종료.
+     * 지금: 백그라운드 스레드에서 파일 디스크립터만 넘기고, C++가 mmap으로 필요한 부분만 읽음.
+     */
     private fun loadRom(uri: Uri) {
+        if (loading) return
+        loading = true
         stopEmulation()
-        val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        if (bytes == null) { toast("파일을 읽을 수 없습니다"); return }
-        val err = NativeCore.loadRom(bytes)
-        if (err != null) { toast("불러오기 실패: $err"); return }
-        // 세이브: 앱 내부 저장소 saves/<게임코드_제목>.sav (다른 앱은 접근 불가)
-        saveFile = File(File(filesDir, "saves").apply { mkdirs() }, NativeCore.gameId() + ".sav").also {
-            if (it.exists()) NativeCore.loadSave(it.readBytes())
-        }
-        romLoaded = true
-        startEmulation()
+        romLoaded = false
+        statusText.text = "불러오는 중…"
+        Thread({
+            val err: String? = try {
+                contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                    NativeCore.loadRomFd(pfd.fd)
+                } ?: "파일을 열 수 없습니다"
+            } catch (e: Exception) {
+                "파일을 열 수 없습니다: ${e.message}"
+            }
+            val saveData = if (err == null) {
+                // 세이브: 앱 내부 저장소 saves/<게임코드_제목>.sav (다른 앱은 접근 불가)
+                val f = File(File(filesDir, "saves").apply { mkdirs() }, NativeCore.gameId() + ".sav")
+                saveFile = f
+                if (f.exists()) f.readBytes() else null
+            } else null
+            saveData?.let { NativeCore.loadSave(it) }
+            runOnUiThread {
+                loading = false
+                if (err != null) {
+                    statusText.text = "불러오기 실패"
+                    toast("불러오기 실패: $err")
+                } else {
+                    romLoaded = true
+                    startEmulation()
+                }
+            }
+        }, "rom-loader").start()
     }
 
     private fun startEmulation() {
@@ -179,7 +220,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() { super.onPause(); stopEmulation() }
-    override fun onResume() { super.onResume(); if (romLoaded && !running) startEmulation() }
+    override fun onResume() { super.onResume(); if (romLoaded && !running && !loading) startEmulation() }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
 
