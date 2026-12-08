@@ -33,8 +33,8 @@ static void crashHandler(int sig, siginfo_t* info, void* ctx) {
     putStr("\n단계: "); putStr(const_cast<const char*>(gPhase));
     if (gEmu) {
         putStr("\n게임: "); putStr(gEmu->info().gameCode.c_str());
-        putStr("\nARM9 PC: "); putHex(gEmu->arm9.curPc);
-        putStr("  ARM7 PC: "); putHex(gEmu->arm7.curPc);
+        putStr("\nARM9 PC: "); putHex(gEmu->arm9.currentPc());
+        putStr("  ARM7 PC: "); putHex(gEmu->arm7.currentPc());
     }
     putStr("\n");
     if (gCrashFd >= 0) { fsync(gCrashFd); close(gCrashFd); gCrashFd = -1; }
