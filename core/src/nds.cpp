@@ -51,7 +51,8 @@ void Nds::directBoot() {
     arm7.setModeSp(Arm::ModeSvc, 0x0380FFC0);
     arm7.setModeSp(Arm::ModeSys, 0x0380FD80);
     mem.wramCnt = 3;         // 펌웨어가 공유 WRAM을 ARM7에 모두 줌 [GBATEK]
-    // TODO: 펌웨어 사용자 설정(언어, 이름, 터치 보정값)을 0x027FFC80에 기록
+    // 펌웨어가 부팅 때 RAM에 남겨 두는 사용자 설정 사본 (게임이 언어·이름·터치 보정값을 여기서 읽음)
+    for (uint32_t i = 0; i < 0x70; ++i) bus9.write8(0x027FFC80 + i, mem.spi.userSettings()[i]);
 }
 
 // 두 CPU를 아주 짧게(약 1µs) 번갈아 실행 → 서로 주고받는 신호(IPC)가 너무 늦게 전달되지 않음
@@ -170,7 +171,8 @@ void Nds::setKeys(uint32_t m) {
 void Nds::setTouch(bool down, int x, int y) {
     touchDown = down; touchX = x; touchY = y;
     mem.extkeyin = uint16_t(down ? (mem.extkeyin & ~0x40u) : (mem.extkeyin | 0x40u)); // bit6: 펜 눌림(0)
-    // TODO: 실제 좌표는 ARM7이 SPI로 터치 칩(TSC2046)에 물어봄 → SPI 장치 구현 필요
+    mem.spi.penDown = down;                       // 좌표는 ARM7이 SPI로 터치 칩에 물어볼 때 전달됨
+    mem.spi.touchX = x; mem.spi.touchY = y;
 }
 
 std::string Nds::status() const {

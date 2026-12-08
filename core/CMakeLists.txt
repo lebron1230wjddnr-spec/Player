@@ -4,7 +4,7 @@ project(ndscore CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_library(ndscore STATIC src/memory.cpp src/arm.cpp src/bios_hle.cpp src/vram.cpp src/card.cpp src/rom.cpp src/gpu.cpp src/nds.cpp)
+add_library(ndscore STATIC src/memory.cpp src/arm.cpp src/bios_hle.cpp src/vram.cpp src/card.cpp src/spi.cpp src/rom.cpp src/gpu.cpp src/nds.cpp)
 target_include_directories(ndscore PUBLIC src)
 
 if(NOT ANDROID)

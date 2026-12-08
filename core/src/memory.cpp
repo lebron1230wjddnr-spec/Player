@@ -139,6 +139,8 @@ uint32_t Memory::ioRead32(uint32_t a, bool arm9) {
     case 0x040000B8: case 0x040000C4: case 0x040000D0: case 0x040000DC: return io.dma[(a - 0x040000B8) / 12].cnt;
     case 0x04000130: return keyinput;
     case 0x04000134: return arm9 ? 0 : (uint32_t(extkeyin) << 16);
+    case 0x04000138: return arm9 ? 0 : rtc.reg;
+    case 0x040001C0: return arm9 ? 0 : (spi.cnt & ~0x80u) | (uint32_t(spi.data) << 16);   // bit7 '바쁨'은 항상 0
     case 0x04000180: {                                               // IPCSYNC: 상대 출력이 내 입력
         CpuIo& other = arm9 ? io7 : io9;
         return (io.ipcSync & 0x4F00) | ((other.ipcSync >> 8) & 0xF);
@@ -216,6 +218,12 @@ void Memory::ioWrite32(uint32_t a, uint32_t v, uint32_t mask, bool arm9) {
     case 0x040000B8: case 0x040000C4: case 0x040000D0: case 0x040000DC:
         writeDmaCnt(arm9, int((a - 0x040000B8) / 12), v, mask); return;
     case 0x04000130: case 0x04000134: return;                        // 버튼 상태는 읽기 전용
+    case 0x04000138: if (!arm9 && (mask & 0xFFFF)) rtc.write(uint16_t(merge(rtc.reg, v, mask))); return;
+    case 0x040001C0:
+        if (arm9) break;
+        if (mask & 0xFFFF) spi.writeCnt(uint16_t(v), uint16_t(mask));
+        if (mask & 0x00FF0000) spi.writeData(uint8_t(v >> 16));
+        return;
     case 0x04000180:
         if (mask & 0xFF00) {
             io.ipcSync = uint16_t(merge(io.ipcSync, v, mask & 0x4F00));

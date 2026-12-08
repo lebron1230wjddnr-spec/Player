@@ -1,6 +1,7 @@
 // 코어 동작 확인 테스트. 닌텐도 ROM 대신, 테스트가 직접 만든 아주 작은 가짜 ROM을 씁니다.
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <vector>
 #include "nds.h"
 
@@ -547,6 +548,69 @@ static void testSaveEeprom() {
     CHECK(spi(emu2, 0, true) == 0x5A);
 }
 
+static uint8_t spi7(nds::Nds& emu, int device, uint8_t v, bool last) {
+    emu.bus7.write16(0x040001C0, uint16_t(0x8000 | (device << 8) | (last ? 0 : 0x0800)));
+    emu.bus7.write8(0x040001C2, v);
+    return emu.bus7.read8(0x040001C2);
+}
+
+static void testTouchAndFirmware() {
+    std::printf("[테스트] ARM7 SPI: 터치 좌표, 펌웨어 사용자 설정, 전원 관리\n");
+    nds::Nds emu;
+    std::string err;
+    CHECK(emu.loadRom(makeRom({0xEAFFFFFE}), err));
+    emu.setTouch(true, 100, 50);
+    CHECK(!(emu.bus7.read16(0x04000136) & 0x40));            // 펜 눌림 표시
+    spi7(emu, 2, 0xD0, false);                                // X 좌표 측정
+    int hi = spi7(emu, 2, 0, false), lo = spi7(emu, 2, 0, true);
+    CHECK((((hi << 8) | lo) >> 3) == 100 * nds::Spi::kAdcPerPixel);
+    spi7(emu, 2, 0x90, false);                                // Y 좌표
+    hi = spi7(emu, 2, 0, false); lo = spi7(emu, 2, 0, true);
+    CHECK((((hi << 8) | lo) >> 3) == 50 * nds::Spi::kAdcPerPixel);
+    // 펌웨어에서 사용자 설정 읽기 → CRC가 맞아야 게임이 믿고 씀
+    for (uint8_t b : {uint8_t(0x03), uint8_t(0x03), uint8_t(0xFE), uint8_t(0x00)}) spi7(emu, 1, b, false);
+    uint8_t user[0x74];
+    for (int i = 0; i < 0x74; ++i) user[i] = spi7(emu, 1, 0, i == 0x73);
+    CHECK(nds::crc16(0xFFFF, user, 0x70) == (user[0x72] | (user[0x73] << 8)));
+    CHECK(user[0x06] == 'P');
+    CHECK(emu.bus9.read8(0x027FFC80 + 0x06) == 'P');          // RAM 사본도 있음
+    // 전원 관리: 레지스터 4(밝기) 쓰고 읽기
+    spi7(emu, 0, 0x04, false); spi7(emu, 0, 0x02, true);
+    spi7(emu, 0, 0x84, false);
+    CHECK(spi7(emu, 0, 0, true) == 0x02);
+}
+
+static std::time_t fixedTime() {
+    std::tm t{};
+    t.tm_year = 2026 - 1900; t.tm_mon = 11; t.tm_mday = 8; t.tm_hour = 20; t.tm_min = 30; t.tm_sec = 45; t.tm_isdst = -1;
+    return std::mktime(&t);
+}
+
+static void testRtc() {
+    std::printf("[테스트] 실시간 시계(RTC) 날짜·시간 읽기\n");
+    nds::Nds emu;
+    emu.mem.rtc.now = fixedTime;
+    auto w = [&](uint16_t v) { emu.bus7.write16(0x04000138, v); };
+    w(0x0070);                                                // 모두 출력 방향, 선택 해제
+    w(0x0074);                                                // 선택
+    uint8_t cmd = 0x06 | (2 << 4) | 0x80;                     // 날짜+시간 읽기
+    for (int i = 0; i < 8; ++i) {
+        uint16_t bit = (cmd >> i) & 1;
+        w(uint16_t(0x0074 | bit)); w(uint16_t(0x0076 | bit));
+    }
+    uint8_t got[7] = {};
+    for (int byte = 0; byte < 7; ++byte)
+        for (int i = 0; i < 8; ++i) {
+            w(0x0064); w(0x0066);                             // 데이터 핀 = 입력, 클럭 0→1
+            got[byte] |= uint8_t((emu.bus7.read16(0x04000138) & 1) << i);
+        }
+    w(0x0060);
+    std::printf("  읽은 값: 20%02X-%02X-%02X %02X:%02X:%02X\n", got[0], got[1], got[2], got[4] & 0x3F, got[5], got[6]);
+    CHECK(got[0] == 0x26 && got[1] == 0x12 && got[2] == 0x08);
+    CHECK((got[4] & 0x3F) == 0x20 && got[5] == 0x30 && got[6] == 0x45);
+    CHECK(got[4] & 0x40);                                     // 오후
+}
+
 int main() {
     testFillScreenRed();
     testFlags();
@@ -572,6 +636,8 @@ int main() {
     testCardRead();
     testCardDma();
     testSaveEeprom();
+    testTouchAndFirmware();
+    testRtc();
     std::printf(failures ? "\n실패 %d건\n" : "\n모든 테스트 통과\n", failures);
     return failures ? 1 : 0;
 }
