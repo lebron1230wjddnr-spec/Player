@@ -1,0 +1,138 @@
+package com.example.ndsemu
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.widget.Button
+import android.widget.GridLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+
+/**
+ * 흐름: [ROM 열기] → 파일 선택기 → 바이트 읽기 → NativeCore.loadRom
+ *       → 에뮬 스레드가 1/60초마다 runFrame → 화면 복사 → DualScreenView에 그림
+ */
+class MainActivity : Activity() {
+    private lateinit var screens: DualScreenView
+    private lateinit var statusText: TextView
+    @Volatile private var running = false
+    private var emuThread: Thread? = null
+    @Volatile private var keyMask = 0
+    private var romLoaded = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        screens = DualScreenView(this)
+        statusText = TextView(this).apply { setTextColor(Color.LTGRAY); text = "ROM을 열어주세요" }
+
+        val openButton = Button(this).apply {
+            text = "ROM 열기"
+            setOnClickListener {
+                // 저장소 권한 없이, 사용자가 직접 고른 파일 1개만 접근 (Storage Access Framework)
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+                startActivityForResult(intent, REQ_OPEN_ROM)
+            }
+        }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.BLACK)
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(openButton); addView(statusText)
+            })
+            addView(screens, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(buildControls())
+        }
+        setContentView(root)
+    }
+
+    /** 화면 아래 가상 버튼. TODO: 반투명 오버레이 + 블루투스/USB 게임패드 지원 */
+    private fun buildControls(): View {
+        val grid = GridLayout(this).apply { columnCount = 6 }
+        val buttons = listOf(
+            "L" to NativeCore.KEY_L, "↑" to NativeCore.KEY_UP, "R" to NativeCore.KEY_R,
+            "X" to NativeCore.KEY_X, "Y" to NativeCore.KEY_Y, "SEL" to NativeCore.KEY_SELECT,
+            "←" to NativeCore.KEY_LEFT, "↓" to NativeCore.KEY_DOWN, "→" to NativeCore.KEY_RIGHT,
+            "A" to NativeCore.KEY_A, "B" to NativeCore.KEY_B, "START" to NativeCore.KEY_START,
+        )
+        for ((label, bit) in buttons) grid.addView(holdButton(label, bit))
+        return grid
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun holdButton(label: String, bit: Int) = Button(this).apply {
+        text = label
+        setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { keyMask = keyMask or bit; v.isPressed = true }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { keyMask = keyMask and bit.inv(); v.isPressed = false }
+            }
+            NativeCore.setKeys(keyMask)
+            true
+        }
+    }
+
+    @Deprecated("Activity 기본 API 사용 (의존성 최소화)")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode == REQ_OPEN_ROM && resultCode == RESULT_OK && uri != null) loadRom(uri)
+    }
+
+    private fun loadRom(uri: Uri) {
+        stopEmulation()
+        val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        if (bytes == null) { toast("파일을 읽을 수 없습니다"); return }
+        val err = NativeCore.loadRom(bytes)
+        if (err != null) { toast("불러오기 실패: $err"); return }
+        romLoaded = true
+        startEmulation()
+    }
+
+    private fun startEmulation() {
+        if (running) return
+        running = true
+        emuThread = Thread({
+            val top = IntArray(NativeCore.WIDTH * NativeCore.HEIGHT)
+            val bottom = IntArray(NativeCore.WIDTH * NativeCore.HEIGHT)
+            val frameNs = 1_000_000_000L / 60
+            var next = System.nanoTime()
+            var frames = 0
+            while (running) {
+                NativeCore.runFrame()
+                NativeCore.copyScreens(top, bottom)
+                screens.submitFrame(top, bottom)
+                if (++frames % 30 == 0) { val s = NativeCore.status(); runOnUiThread { statusText.text = s } }
+                // 60fps 맞추기: 너무 빠르면 기다림. TODO: 오디오 기준 동기화로 교체
+                next += frameNs
+                val wait = next - System.nanoTime()
+                if (wait > 0) Thread.sleep(wait / 1_000_000, (wait % 1_000_000).toInt())
+                else next = System.nanoTime()
+            }
+        }, "emu-thread").apply { start() }
+    }
+
+    private fun stopEmulation() {
+        running = false
+        emuThread?.join()
+        emuThread = null
+    }
+
+    override fun onPause() { super.onPause(); stopEmulation() }
+    override fun onResume() { super.onResume(); if (romLoaded && !running) startEmulation() }
+
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+
+    companion object { private const val REQ_OPEN_ROM = 1 }
+}

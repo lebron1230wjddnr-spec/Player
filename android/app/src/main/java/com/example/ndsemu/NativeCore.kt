@@ -1,0 +1,25 @@
+package com.example.ndsemu
+
+/** C++ 코어로 가는 창구. 함수 본체는 jni_bridge.cpp 에 있습니다. */
+object NativeCore {
+    init { System.loadLibrary("ndsemu") }
+
+    const val WIDTH = 256
+    const val HEIGHT = 192
+
+    // 버튼 비트 — core/src/nds.h 의 enum Key 와 반드시 같아야 함
+    const val KEY_A = 1 shl 0; const val KEY_B = 1 shl 1
+    const val KEY_SELECT = 1 shl 2; const val KEY_START = 1 shl 3
+    const val KEY_RIGHT = 1 shl 4; const val KEY_LEFT = 1 shl 5
+    const val KEY_UP = 1 shl 6; const val KEY_DOWN = 1 shl 7
+    const val KEY_R = 1 shl 8; const val KEY_L = 1 shl 9
+    const val KEY_X = 1 shl 10; const val KEY_Y = 1 shl 11
+
+    /** 성공하면 null, 실패하면 오류 메시지 */
+    external fun loadRom(data: ByteArray): String?
+    external fun runFrame()
+    external fun copyScreens(top: IntArray, bottom: IntArray)
+    external fun setKeys(mask: Int)
+    external fun setTouch(down: Boolean, x: Int, y: Int)
+    external fun status(): String
+}
