@@ -8,12 +8,17 @@ namespace nds {
 constexpr int kLines = 263, kVisibleLines = 192, kArm7PerLine = 2130;
 constexpr int kHDrawCycles = 1606;   // 한 줄 중 그림 그리는 구간 [근사치], 나머지는 HBlank
 
-Nds::Nds() {}
+Nds::Nds() { wireCallbacks(); }
+
+void Nds::wireCallbacks() {
+    mem.startDma = [this](bool arm9, int ch) { runDma(arm9, ch); };
+}
 
 bool Nds::loadRom(std::vector<uint8_t> data, std::string& err) {
     RomInfo info;
     if (!parseRomHeader(data, info, err)) return false;
     mem = Memory();          // 모든 메모리 초기화
+    wireCallbacks();
     rom = info;
     romData = std::move(data);
     directBoot();
@@ -43,6 +48,7 @@ void Nds::directBoot() {
     arm7.setModeSp(Arm::ModeIrq, 0x0380FF80);
     arm7.setModeSp(Arm::ModeSvc, 0x0380FFC0);
     arm7.setModeSp(Arm::ModeSys, 0x0380FD80);
+    mem.wramCnt = 3;         // 펌웨어가 공유 WRAM을 ARM7에 모두 줌 [GBATEK]
     // TODO: 펌웨어 사용자 설정(언어, 이름, 터치 보정값)을 0x027FFC80에 기록
 }
 
@@ -76,6 +82,40 @@ void Nds::scanlineEvent(CpuIo& io, int line, bool hblank) {
     io.dispstat = ds;
 }
 
+// DMA 복사 실행. [단순화] 걸리는 시간 없이 한 번에 끝남 (실제로는 CPU가 그동안 멈춤)
+void Nds::runDma(bool arm9, int ch) {
+    Dma& d = (arm9 ? mem.io9 : mem.io7).dma[ch];
+    Bus& bus = arm9 ? static_cast<Bus&>(bus9) : static_cast<Bus&>(bus7);
+    uint32_t cnt = d.cnt;
+    bool word = cnt & (1u << 26);                                  // 32비트 단위?
+    uint32_t count = cnt & (arm9 ? 0x1FFFFF : (ch == 3 ? 0xFFFF : 0x3FFF));
+    if (count == 0) count = arm9 ? 0x200000 : (ch == 3 ? 0x10000 : 0x4000);
+    unsigned dstCtl = (cnt >> 21) & 3, srcCtl = (cnt >> 23) & 3;  // 0=증가 1=감소 2=고정 3=증가+재시작
+    int unit = word ? 4 : 2;
+    int dstStep = dstCtl == 1 ? -unit : dstCtl == 2 ? 0 : unit;
+    int srcStep = srcCtl == 1 ? -unit : srcCtl == 2 ? 0 : unit;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (word) bus.write32(d.curDst, bus.read32(d.curSrc));
+        else bus.write16(d.curDst, bus.read16(d.curSrc));
+        d.curSrc += uint32_t(srcStep);
+        d.curDst += uint32_t(dstStep);
+    }
+    unsigned mode = arm9 ? (cnt >> 27) & 7 : (cnt >> 28) & 3;
+    if ((cnt & (1u << 25)) && mode != 0) {                         // 반복 DMA: 켜진 채로 다음 신호 대기
+        if (dstCtl == 3) d.curDst = d.dst;
+    } else d.cnt &= ~0x80000000u;                                  // 1회용: 끝나면 꺼짐
+    if (cnt & (1u << 30)) (arm9 ? mem.io9 : mem.io7).request(IrqDma0 << ch);
+}
+
+void Nds::triggerDma(bool arm9, unsigned mode) {
+    CpuIo& io = arm9 ? mem.io9 : mem.io7;
+    for (int ch = 0; ch < 4; ++ch) {
+        uint32_t cnt = io.dma[ch].cnt;
+        unsigned m = arm9 ? (cnt >> 27) & 7 : (cnt >> 28) & 3;
+        if ((cnt & 0x80000000u) && m == mode) runDma(arm9, ch);
+    }
+}
+
 void Nds::runFrame() {
     if (!isLoaded) return;
     for (int line = 0; line < kLines; ++line) {
@@ -83,14 +123,19 @@ void Nds::runFrame() {
         mem.vcount = uint16_t(line);
         scanlineEvent(mem.io9, line, false);
         scanlineEvent(mem.io7, line, false);
-        if (line == kVisibleLines) gpu.renderFrame();   // 보이는 줄이 끝나면 화면 완성
+        if (line == kVisibleLines) {
+            gpu.renderFrame();                          // 보이는 줄이 끝나면 화면 완성
+            triggerDma(true, 1);                        // VBlank 시작 DMA (ARM9, ARM7 모두 모드 1)
+            triggerDma(false, 1);
+        }
         // ② 화면 그리는 구간 실행
         runCpus(kHDrawCycles);
         // ③ 줄 끝의 짧은 휴식(HBlank) 신호 → 나머지 실행
         scanlineEvent(mem.io9, line, true);
         scanlineEvent(mem.io7, line, true);
+        if (line < kVisibleLines) triggerDma(true, 2);  // HBlank DMA (ARM9 전용, 화면 줄마다 효과용)
         runCpus(kArm7PerLine - kHDrawCycles);
-        // TODO: DMA(HBlank/VBlank 시작 시 자동 복사)
+        // TODO: 화면 시작 DMA(모드 3), 메인 메모리 표시 DMA(모드 4), 게임카드 DMA(모드 5)
     }
 }
 

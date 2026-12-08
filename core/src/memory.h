@@ -5,7 +5,9 @@
 #include <cstring>
 #include <deque>
 #include <unordered_map>
+#include <functional>
 #include <vector>
+#include "vram.h"
 
 namespace nds {
 
@@ -13,6 +15,7 @@ namespace nds {
 enum Irq : uint32_t {
     IrqVBlank = 1u << 0, IrqHBlank = 1u << 1, IrqVCount = 1u << 2,
     IrqTimer0 = 1u << 3,                                   // 타이머 n → 1u << (3+n)
+    IrqDma0 = 1u << 8,                                     // DMA n → 1u << (8+n)
     IrqIpcSync = 1u << 16, IrqIpcSendEmpty = 1u << 17, IrqIpcRecvNotEmpty = 1u << 18,
 };
 
@@ -21,11 +24,18 @@ struct Timer {
     uint32_t counter = 0, sub = 0;      // sub: 분주용 남은 사이클
 };
 
+// DMA: CPU 대신 메모리를 자동으로 복사하는 장치. 채널 4개
+struct Dma {
+    uint32_t src = 0, dst = 0, cnt = 0;       // 게임이 쓴 레지스터 값 (cnt 하위=개수, 상위=설정)
+    uint32_t curSrc = 0, curDst = 0;          // 진행 중인 위치 (반복 DMA는 여기서 이어감)
+};
+
 // CPU마다 따로 가지는 I/O 상태 (ARM9용 1개, ARM7용 1개)
 struct CpuIo {
     uint32_t ime = 0, ie = 0, irqFlags = 0;   // 마스터 스위치 / 허용 목록 / 발생 목록(IF)
     uint16_t dispstat = 0;
     Timer timers[4];
+    Dma dma[4];
     uint16_t ipcSync = 0;                     // bit8-11: 내가 보내는 값, bit14: 상대 신호로 IRQ 받기
     uint16_t fifoCnt = 0;                     // bit2/bit10: IRQ 허용, bit14: 오류, bit15: FIFO 사용
     std::deque<uint32_t> sendFifo;            // 내가 보낸 것 (상대가 꺼내 읽음), 최대 16개
@@ -42,7 +52,6 @@ struct Memory {
     std::vector<uint8_t> sharedWram= std::vector<uint8_t>(32 * 1024);       // 0x03000000, 32KB
     std::vector<uint8_t> arm7Wram  = std::vector<uint8_t>(64 * 1024);       // 0x03800000, 64KB (ARM7 전용)
     std::vector<uint8_t> palette   = std::vector<uint8_t>(2 * 1024);        // 0x05000000, 엔진A 1KB + 엔진B 1KB
-    std::vector<uint8_t> vramA     = std::vector<uint8_t>(128 * 1024);      // 0x06800000 (LCDC 모드의 VRAM 뱅크 A)
     std::vector<uint8_t> oam       = std::vector<uint8_t>(2 * 1024);        // 0x07000000
     std::vector<uint8_t> itcm      = std::vector<uint8_t>(32 * 1024);       // ARM9 내부 명령용 고속 메모리
     std::vector<uint8_t> dtcm      = std::vector<uint8_t>(16 * 1024);       // ARM9 내부 데이터용 고속 메모리
@@ -51,7 +60,12 @@ struct Memory {
     bool itcmOn = false, dtcmOn = false;
     uint32_t itcmSize = 0, dtcmBase = 0, dtcmSize = 0;
 
+    Vram vram;
+    uint8_t wramCnt = 3;          // 공유 WRAM 32KB 나누기: 0=모두 ARM9, 1/2=반씩, 3=모두 ARM7
+
     CpuIo io9, io7;
+    // DMA를 '지금 바로' 실행해야 할 때 부르는 함수 (실제 복사는 버스를 가진 Nds가 수행)
+    std::function<void(bool arm9, int ch)> startDma;
 
     // 화면·입력 공용 레지스터
     uint32_t dispcntA = 0, dispcntB = 0;
@@ -79,6 +93,7 @@ private:
     void updateSqrt();
     uint32_t fifoCntValue(bool arm9);
     void writeTimer(CpuIo& io, int n, uint32_t v, uint32_t mask);
+    void writeDmaCnt(bool arm9, int ch, uint32_t v, uint32_t mask);
 };
 
 template <typename T> inline T loadLE(const std::vector<uint8_t>& m, uint32_t off) {
@@ -114,12 +129,11 @@ private:
     Memory& mem;
     bool isArm9;
 
-    // 주소를 보고 어느 메모리 영역인지 결정. 없으면 nullptr (=I/O 또는 미구현)
-    std::vector<uint8_t>* region(uint32_t a, uint32_t& off);
+    // 주소를 보고 실제 저장 위치를 찾음. 없으면 nullptr (=I/O 또는 미구현)
+    uint8_t* ptr(uint32_t a);
 
     template <typename T> T read(uint32_t a) {
-        uint32_t off;
-        if (auto* r = region(a, off)) return loadLE<T>(*r, off);
+        if (uint8_t* p = ptr(a)) { T v; std::memcpy(&v, p, sizeof(T)); return v; }
         if ((a >> 24) == 0x04) {
             uint32_t word = mem.ioRead32(a & ~3u, isArm9);
             return T(word >> ((a & 3) * 8));
@@ -127,8 +141,10 @@ private:
         return 0; // 미구현/빈 영역. 실제 기기는 '열린 버스' 값을 돌려줌 [단순화]
     }
     template <typename T> void write(uint32_t a, T v) {
-        uint32_t off;
-        if (auto* r = region(a, off)) { storeLE<T>(*r, off, v); return; }
+        if (uint8_t* p = ptr(a)) {
+            if (sizeof(T) == 1 && (a >> 24) == 0x06) return;      // VRAM은 8비트 쓰기 무시 (실제 기기 동작)
+            std::memcpy(p, &v, sizeof(T)); return;
+        }
         if ((a >> 24) == 0x04) {
             unsigned sh = (a & 3) * 8;
             uint32_t mask = (sizeof(T) == 4 ? 0xFFFFFFFFu : sizeof(T) == 2 ? 0xFFFFu : 0xFFu) << sh;

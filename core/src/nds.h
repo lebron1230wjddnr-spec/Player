@@ -45,6 +45,9 @@ private:
     void directBoot();
     void runCpus(int arm7Cycles);                 // 두 CPU를 잘게 번갈아 실행
     void scanlineEvent(CpuIo& io, int line, bool hblank);
+    void runDma(bool arm9, int ch);               // DMA 1회 실행 (복사)
+    void triggerDma(bool arm9, unsigned mode);    // 해당 시작 조건의 DMA 모두 실행
+    void wireCallbacks();
 };
 
 } // namespace nds

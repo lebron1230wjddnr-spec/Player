@@ -14,8 +14,8 @@ DS 게임 파일(.nds)은 **DS의 CPU가 읽는 기계어**입니다. 안드로�
 |---|---|---|---|
 | ARM9 CPU (67MHz) | 게임 로직, 그래픽 지시 | `core/src/arm.cpp` | ARM·Thumb 명령, 모드·인터럽트, CP15 ✅ |
 | ARM7 CPU (33MHz) | 사운드, 터치, 와이파이, 버튼 일부 | 같은 `Arm` 클래스 재사용 | 같음 |
-| 메모리 (RAM 4MB, WRAM, VRAM…) | 데이터 저장 | `core/src/memory.*` | 주요 영역 ✅ / VRAM 뱅크 일부 |
-| I/O 레지스터 | CPU가 하드웨어에 명령하는 창구 | `Memory::ioRead32/ioWrite32` | 화면·버튼·인터럽트·타이머·IPC·나눗셈기 ✅ / DMA·SPI·사운드 ❌ |
+| 메모리 (RAM 4MB, WRAM, VRAM…) | 데이터 저장 | `core/src/memory.*`, `vram.*` | 주요 영역, VRAM 뱅크 A~I 연결, WRAM 분배 ✅ |
+| I/O 레지스터 | CPU가 하드웨어에 명령하는 창구 | `Memory::ioRead32/ioWrite32` | 화면·버튼·인터럽트·타이머·IPC·나눗셈기·DMA ✅ / SPI·사운드 ❌ |
 | 2D 그래픽 엔진 A, B | 배경·스프라이트 | `core/src/gpu.cpp` | VRAM 직접표시 모드만 ✅ |
 | 3D 엔진 | 폴리곤 (엔진 A에 합성) | 없음 | ❌ |
 | 사운드 (16채널) | 효과음, BGM | 없음 | ❌ |
@@ -78,7 +78,7 @@ nds-emu/
 cd nds-emu/core
 cmake -S . -B build && cmake --build build && ./build/core_tests
 ```
-→ `모든 테스트 통과`가 나오면 정상. (현재 14개 테스트: CPU 명령, 인터럽트, 모드 전환, 타이머, IPC, 나눗셈기, 고속 메모리, BIOS 압축 풀기 등)
+→ `모든 테스트 통과`가 나오면 정상. (현재 17개 테스트: CPU 명령, 인터럽트, 모드 전환, 타이머, IPC, 나눗셈기, 고속 메모리, BIOS 압축 풀기, VRAM 뱅크, DMA 등)
 
 **안드로이드 앱**
 1. Android Studio에서 `nds-emu/android` 폴더 열기
@@ -94,11 +94,11 @@ cmake -S . -B build && cmake --build build && ./build/core_tests
 
 1. **CPU 완성** — ~~Thumb 명령, LDRH/STRH, 64비트 곱셈, BLX/CLZ(ARMv5)~~ ✅ / 남음: CPU 모드·레지스터 뱅킹·예외, LDRD/STRD, DSP 명령
    → 이유: CPU가 틀리면 그 뒤 모든 것이 틀림. 거의 모든 게임이 시작하자마자 Thumb을 씀.
-2. ~~**인터럽트·타이머·IPC(두 CPU 간 통신)**~~ ✅ — 남음: **DMA**
+2. ~~**인터럽트·타이머·IPC(두 CPU 간 통신)**~~ ✅ / ~~**DMA**~~ ✅
    → 이유: 게임은 "VBlank 인터럽트를 기다렸다가 다음 프레임" 구조. 이게 없으면 첫 화면에서 멈춤.
 3. ~~**ARM9 내부 메모리(ITCM/DTCM)와 CP15**~~ ✅
 4. ~~**BIOS 함수 HLE** (나눗셈, 복사, 대기, 압축 풀기)~~ ✅ 주요 함수
-5. **2D 그래픽 엔진** — 타일 배경, 스프라이트, 확대/회전, 블렌딩, VRAM 뱅크 매핑
+5. **2D 그래픽 엔진** — 타일 배경, 스프라이트, 확대/회전, 블렌딩 (VRAM 뱅크 연결 ✅)
    → 여기서 처음으로 상용 게임 타이틀 화면이 보이기 시작 **[추측]**
 6. **게임카드 읽기 명령 + 세이브(EEPROM/플래시)**
 7. **터치(SPI)·마이크·RTC(시계)**
