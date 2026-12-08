@@ -308,6 +308,14 @@ private fun RomListTopBar(
                             expanded = showOverflowMenu,
                             onDismissRequest = { onOverflowMenuChange(false) },
                         ) {
+                            val dualLinkContext = androidx.compose.ui.platform.LocalContext.current
+                            DropdownMenuItem(onClick = {
+                                onOverflowMenuChange(false)
+                                // 개인 수정판: 두 기기 연결 (화면 받기, 세이브 옮기기)
+                                dualLinkContext.startActivity(android.content.Intent(dualLinkContext, me.magnum.melonds.ui.duallink.DualLinkActivity::class.java))
+                            }) {
+                                Text(stringResource(R.string.dual_link))
+                            }
                             DropdownMenuItem(onClick = {
                                 onOverflowMenuChange(false)
                                 onNavigateToDsiWareManager()

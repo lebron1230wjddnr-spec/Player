@@ -147,6 +147,9 @@ class EmulatorActivity : AppCompatActivity() {
     )
 
     @Inject
+    lateinit var screenshotFrameBufferProvider: me.magnum.melonds.common.runtime.ScreenshotFrameBufferProvider
+
+    @Inject
     lateinit var secondaryDisplaySelector: SecondaryDisplaySelector
 
     @Inject
@@ -521,6 +524,7 @@ class EmulatorActivity : AppCompatActivity() {
                             activeOverlays.addActiveOverlay(EmulatorOverlay.ACHIEVEMENTS_DIALOG)
                             showAchievementList.value = true
                         }
+                        EmulatorUiEvent.ShowDualLinkDialog -> showDualLinkDialog()
                         EmulatorUiEvent.ShowPendingSubmissionsDialog -> {
                             activeOverlays.addActiveOverlay(EmulatorOverlay.PENDING_SUBMISSION_CONFIRM_EXIT)
                             showPendingSubmissionsDialog.value = true
@@ -1039,8 +1043,32 @@ class EmulatorActivity : AppCompatActivity() {
         frameRenderCoordinator.removeSurface(binding.surfaceMain)
     }
 
+    /**
+     * 두 기기 연결(화면 보내기): 이 기기가 본체가 되어 다른 기기에 위/아래 화면 하나를 보냄.
+     * 다른 기기는 ROM 목록 ⋮ → 두 기기 연결 → 화면 받기.
+     */
+    private fun showDualLinkDialog() {
+        val host = me.magnum.melonds.ui.duallink.DualScreenHost
+        val message = android.widget.TextView(this).apply {
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, 0)
+            text = host.statusText()
+        }
+        host.onStatusChanged = { status -> runOnUiThread { message.text = status } }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.dual_link_host)
+            .setView(message)
+            .setPositiveButton(if (host.running) "끄기" else "켜기") { _, _ ->
+                if (host.running) host.stop() else host.start(screenshotFrameBufferProvider.frameBuffer())
+                showDualLinkDialog()
+            }
+            .setNegativeButton(R.string.close, null)
+            .show()
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        if (isFinishing) me.magnum.melonds.ui.duallink.DualScreenHost.stop()   // 게임을 끄면 연결도 끔
         emulatorMotionManager.stop()
         frameRenderCoordinator.stop()
         presentation?.dismiss()

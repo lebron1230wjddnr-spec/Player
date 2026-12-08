@@ -616,4 +616,6 @@
     <string name="multiplayer_error_permission_denied">필요한 권한이 허용되지 않았습니다</string>
     <string name="app_language">언어</string>
     <string name="app_language_system">시스템 기본값</string>
+    <string name="dual_link">두 기기 연결</string>
+    <string name="dual_link_host">두 기기 연결 (화면 보내기)</string>
 </resources>

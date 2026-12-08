@@ -659,4 +659,6 @@
     <string name="multiplayer_error_permission_denied">Required permissions not granted</string>
     <string name="app_language">Language</string>
     <string name="app_language_system">System default</string>
+    <string name="dual_link">Two-device link</string>
+    <string name="dual_link_host">Two-device link (send screen)</string>
 </resources>

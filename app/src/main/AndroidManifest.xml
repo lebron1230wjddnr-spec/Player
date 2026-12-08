@@ -71,6 +71,17 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <!-- 두 기기 연결 (개인 수정판) -->
+        <activity
+            android:name=".ui.duallink.DualLinkActivity"
+            android:parentActivityName=".ui.romlist.RomListActivity"
+            android:theme="@style/Theme.AppCompat.DayNight.DarkActionBar"
+            android:exported="false" />
+        <activity
+            android:name=".ui.duallink.RemoteScreenActivity"
+            android:theme="@style/AppTheme"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation"
+            android:exported="false" />
         <activity
             android:name=".ui.dsiwaremanager.DSiWareManagerActivity"
             android:label="@string/dsiware_manager"
