@@ -12,7 +12,7 @@ DS 게임 파일(.nds)은 **DS의 CPU가 읽는 기계어**입니다. 안드로�
 
 | DS 실제 부품 | 하는 일 | 우리 코드 | 지금 상태 |
 |---|---|---|---|
-| ARM9 CPU (67MHz) | 게임 로직, 그래픽 지시 | `core/src/arm.cpp` | ARM 명령 대부분 ✅ / Thumb ❌ |
+| ARM9 CPU (67MHz) | 게임 로직, 그래픽 지시 | `core/src/arm.cpp` | ARM·Thumb 명령 대부분 ✅ / SWI·CP15·예외 ❌ |
 | ARM7 CPU (33MHz) | 사운드, 터치, 와이파이, 버튼 일부 | 같은 `Arm` 클래스 재사용 | 같음 |
 | 메모리 (RAM 4MB, WRAM, VRAM…) | 데이터 저장 | `core/src/memory.*` | 주요 영역 ✅ / VRAM 뱅크 일부 |
 | I/O 레지스터 | CPU가 하드웨어에 명령하는 창구 | `Memory::ioRead16/ioWrite16` | 화면·버튼만 ✅ |
@@ -78,7 +78,7 @@ nds-emu/
 cd nds-emu/core
 cmake -S . -B build && cmake --build build && ./build/core_tests
 ```
-→ `모든 테스트 통과`가 나오면 정상. (현재 5개 테스트: 화면 채우기, 플래그 계산, 함수 호출/스택, 버튼, 잘못된 명령 정지)
+→ `모든 테스트 통과`가 나오면 정상. (현재 8개 테스트: 화면 채우기, 플래그 계산, 함수 호출/스택, 버튼, 잘못된 명령 정지, Thumb 흐름, Thumb 연산, 하프워드·ARMv5 명령)
 
 **안드로이드 앱**
 1. Android Studio에서 `nds-emu/android` 폴더 열기
@@ -86,13 +86,13 @@ cmake -S . -B build && cmake --build build && ./build/core_tests
 3. Gradle Wrapper가 없다고 나오면 Studio의 안내에 따라 생성 **[추측: 버전 번호는 Studio 제안대로 올려도 됨]**
 4. ▶ 실행 → "ROM 열기"로 본인 소유 .nds 파일 선택
 
-> 현재 단계에서는 상용 게임을 열면 곧 `ARM9 정지: Thumb(16비트) 명령 미구현 …` 같은 메시지가 상단에 뜹니다. **정상입니다.** 이 메시지가 "다음에 무엇을 만들지"를 알려 줍니다.
+> 현재 단계에서는 상용 게임을 열면 곧 `ARM9 정지: 코프로세서 명령 미구현 …`(CP15)이나 `SWI(BIOS 호출) 미구현` 같은 [추측] 메시지가 상단에 뜹니다. **정상입니다.** 이 메시지가 "다음에 무엇을 만들지"를 알려 줍니다.
 
 ## 7. 로드맵 (만드는 순서와 이유)
 
 각 단계는 **앞 단계가 있어야 의미가 있도록** 정렬했습니다.
 
-1. **CPU 완성** — Thumb 명령, LDRH/STRH, 64비트 곱셈, BLX/CLZ(ARMv5), CPU 모드·예외 처리
+1. **CPU 완성** — ~~Thumb 명령, LDRH/STRH, 64비트 곱셈, BLX/CLZ(ARMv5)~~ ✅ / 남음: CPU 모드·레지스터 뱅킹·예외, LDRD/STRD, DSP 명령
    → 이유: CPU가 틀리면 그 뒤 모든 것이 틀림. 거의 모든 게임이 시작하자마자 Thumb을 씀.
 2. **인터럽트·타이머·DMA·IPC(두 CPU 간 통신)**
    → 이유: 게임은 "VBlank 인터럽트를 기다렸다가 다음 프레임" 구조. 이게 없으면 첫 화면에서 멈춤.
