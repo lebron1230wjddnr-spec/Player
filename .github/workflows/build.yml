@@ -20,6 +20,8 @@ jobs:
 
   android-apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # main 빌드 APK를 'latest' 릴리스에 올리기 위해
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -34,3 +36,12 @@ jobs:
         with:
           name: nds-emu-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
+      # main에 들어간 빌드는 'latest' 릴리스에 항상 같은 이름으로 올림 → 채팅으로 바로 전달 가능
+      - name: 최신 APK를 릴리스에 올리기 (main만)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk nds-emu.apk
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest nds-emu.apk --title "최신 빌드 (${GITHUB_SHA::7})" --notes "main 최신 빌드 (디버그 APK). 커밋 ${GITHUB_SHA}" --prerelease
