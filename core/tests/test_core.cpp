@@ -107,12 +107,113 @@ static void testUnknownInstructionHalts() {
     std::printf("  상태: %s\n", emu.status().c_str());
 }
 
+// 16비트 Thumb 명령 묶음을 32비트 워드 배열로 포장 (리틀엔디언: 앞 명령이 하위 16비트)
+static std::vector<uint32_t> packThumb(std::vector<uint16_t> h) {
+    if (h.size() % 2) h.push_back(0);
+    std::vector<uint32_t> w;
+    for (size_t i = 0; i < h.size(); i += 2) w.push_back(h[i] | (uint32_t(h[i + 1]) << 16));
+    return w;
+}
+
+static void testThumb() {
+    std::printf("[테스트] ARM → Thumb 전환, 반복문, PUSH/POP, BL 함수 호출\n");
+    std::vector<uint32_t> code = {
+        0xE28F0001, // ADD r0, pc, #1   ; r0 = 다음다음 명령 주소 + 1 (bit0=1 → Thumb)
+        0xE12FFF10, // BX r0
+    };
+    auto thumb = packThumb({
+        0x210A, // 0: MOV r1, #10
+        0x2200, // 1: MOV r2, #0
+        0x1852, // 2: loop: ADD r2, r2, r1
+        0x3901, // 3: SUB r1, #1
+        0xD1FC, // 4: BNE loop          ; r2 = 10+9+...+1 = 55
+        0xB504, // 5: PUSH {r2, lr}
+        0x2200, // 6: MOV r2, #0
+        0xBC08, // 7: POP {r3}          ; r3 = 55 (스택에서 꺼냄)
+        0xF000, // 8: BL func (앞)
+        0xF802, // 9: BL func (뒤)
+        0xE7FE, // 10: B .
+        0x0000, // 11: (빈칸)
+        0x005B, // 12: func: LSL r3, r3, #1   ; r3 = 110
+        0x4770, // 13: BX lr
+    });
+    code.insert(code.end(), thumb.begin(), thumb.end());
+    nds::Nds emu;
+    std::string err;
+    CHECK(emu.loadRom(makeRom(code), err));
+    emu.runFrame();
+    std::printf("  상태: %s\n", emu.status().c_str());
+    CHECK(!emu.arm9.halted);
+    CHECK(emu.arm9.cpsr & nds::Arm::T);
+    CHECK(emu.arm9.r[2] == 0);
+    CHECK(emu.arm9.r[3] == 110);
+    CHECK(emu.arm9.r[15] == 0x02000008 + 10 * 2);
+}
+
+static void testThumbAlu() {
+    std::printf("[테스트] Thumb ALU (NEG, MUL, LDR 상수, 시프트 캐리)\n");
+    std::vector<uint32_t> code = { 0xE28F0001, 0xE12FFF10 };
+    auto thumb = packThumb({
+        0x2005, // MOV r0, #5
+        0x4241, // NEG r1, r0           ; r1 = -5
+        0x2207, // MOV r2, #7
+        0x4342, // MUL r2, r0           ; r2 = 35
+        0x4B01, // LDR r3, [pc, #4]     ; r3 = 아래 상수
+        0x0FDC, // LSR r4, r3, #31      ; r4 = 1, C = bit30
+        0xE7FE, // B .
+        0x0000,
+        0x0000, 0xC000,                 // 상수 0xC0000000
+    });
+    code.insert(code.end(), thumb.begin(), thumb.end());
+    nds::Nds emu;
+    std::string err;
+    CHECK(emu.loadRom(makeRom(code), err));
+    emu.arm9.run(20);
+    CHECK(!emu.arm9.halted);
+    CHECK(emu.arm9.r[1] == uint32_t(-5));
+    CHECK(emu.arm9.r[2] == 35);
+    CHECK(emu.arm9.r[3] == 0xC0000000u);
+    CHECK(emu.arm9.r[4] == 1);
+    CHECK(emu.arm9.cpsr & nds::Arm::C);
+}
+
+static void testHalfwordAndV5() {
+    std::printf("[테스트] LDRH/STRH/LDRSB/LDRSH, CLZ, 64비트 곱셈\n");
+    std::vector<uint32_t> code = {
+        0xE3A00621, // MOV r0, #0x02100000
+        0xE3E0107F, // MVN r1, #0x7F          ; r1 = 0xFFFFFF80 (-128)
+        0xE1C010B2, // STRH r1, [r0, #2]
+        0xE1D020F2, // LDRSH r2, [r0, #2]     ; 0xFFFFFF80
+        0xE1D030B2, // LDRH r3, [r0, #2]      ; 0x0000FF80
+        0xE1D040D2, // LDRSB r4, [r0, #2]     ; 0xFFFFFF80
+        0xE16F5F13, // CLZ r5, r3             ; 16
+        0xE0C76191, // SMULL r6, r7, r1, r1   ; (-128)^2 = 16384
+        0xE0898191, // UMULL r8, r9, r1, r1
+        0xEAFFFFFE, // B .
+    };
+    nds::Nds emu;
+    std::string err;
+    CHECK(emu.loadRom(makeRom(code), err));
+    emu.arm9.run(10);
+    std::printf("  상태: %s\n", emu.status().c_str());
+    CHECK(!emu.arm9.halted);
+    CHECK(emu.arm9.r[2] == 0xFFFFFF80u);
+    CHECK(emu.arm9.r[3] == 0x0000FF80u);
+    CHECK(emu.arm9.r[4] == 0xFFFFFF80u);
+    CHECK(emu.arm9.r[5] == 16);
+    CHECK(emu.arm9.r[6] == 16384 && emu.arm9.r[7] == 0);
+    CHECK(emu.arm9.r[8] == 0x4000 && emu.arm9.r[9] == 0xFFFFFF00u);
+}
+
 int main() {
     testFillScreenRed();
     testFlags();
     testPushPopAndCall();
     testKeysAndBadRom();
     testUnknownInstructionHalts();
+    testThumb();
+    testThumbAlu();
+    testHalfwordAndV5();
     std::printf(failures ? "\n실패 %d건\n" : "\n모든 테스트 통과\n", failures);
     return failures ? 1 : 0;
 }
