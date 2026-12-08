@@ -17,9 +17,11 @@ object NativeCore {
 
     /** 성공하면 null, 실패하면 오류 메시지 */
     external fun loadRom(data: ByteArray): String?
-    /** 파일 디스크립터로 불러오기(큰 ROM용, 복사 없이 mmap). 성공하면 null */
+    /** 파일 디스크립터로 불러오기(큰 ROM용, 필요한 부분만 읽음). 성공하면 null */
     external fun loadRomFd(fd: Int): String?
     external fun runFrame()
+    /** C++ 오류로 꺼질 때 정보를 이 파일에 기록 */
+    external fun installCrashHandler(path: String)
     external fun copyScreens(top: IntArray, bottom: IntArray)
     external fun setKeys(mask: Int)
     external fun setTouch(down: Boolean, x: Int, y: Int)

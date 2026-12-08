@@ -1,6 +1,6 @@
 #include "nds.h"
+#include <algorithm>
 #include <fcntl.h>
-#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -17,43 +17,65 @@ Nds::Nds() { wireCallbacks(); }
 void Nds::wireCallbacks() {
     mem.startDma = [this](bool arm9, int ch) { runDma(arm9, ch); };
     mem.cardStarted = [this] { runCardDma(); };
-    mem.card.rom = romPtr;
+    mem.card.readRom = [this](size_t off, uint8_t* dst, size_t n) { readRom(off, dst, n); };
     mem.card.romSize = romSize;
     mem.sound.bus = &bus7;
     mem.gpu3d.vram = &mem.vram;
 }
 
-Nds::~Nds() { unmapRom(); }
+Nds::~Nds() { closeRom(); }
 
-void Nds::unmapRom() {
-    if (mapped) munmap(mapped, mappedSize);
-    mapped = nullptr; mappedSize = 0;
+void Nds::closeRom() {
+    if (romFd >= 0) close(romFd);
+    romFd = -1;
+}
+
+// ROM의 off 위치부터 n바이트 읽기. 읽지 못한 부분은 0xFF(빈 카드와 같은 값)
+void Nds::readRom(size_t off, uint8_t* dst, size_t n) {
+    if (off >= romSize) { std::fill(dst, dst + n, 0xFF); return; }
+    size_t avail = std::min(n, romSize - off);
+    if (romFd < 0) {
+        std::copy(romData.begin() + off, romData.begin() + off + avail, dst);
+    } else {
+        size_t done = 0;
+        while (done < avail) {
+            ssize_t r = pread(romFd, dst + done, avail - done, off_t(off + done));
+            if (r <= 0) break;                    // 읽기 실패: 앱이 꺼지지 않고 0xFF로 채움
+            done += size_t(r);
+        }
+        if (done < avail) std::fill(dst + done, dst + avail, 0xFF);
+    }
+    if (avail < n) std::fill(dst + avail, dst + n, 0xFF);
 }
 
 bool Nds::loadRom(std::vector<uint8_t> data, std::string& err) {
     RomInfo info;
     if (!parseRomHeader(data.data(), data.size(), info, err)) return false;
     isLoaded = false;
-    unmapRom();
+    closeRom();
     romData = std::move(data);
-    romPtr = romData.data(); romSize = romData.size();
+    romSize = romData.size();
     rom = info;
     return finishLoad(err);
 }
 
 bool Nds::loadRomFile(int fd, std::string& err) {
     struct stat st{};
-    if (fstat(fd, &st) != 0 || st.st_size < 0x200) { err = "파일 크기를 읽을 수 없거나 너무 작습니다"; return false; }
+    if (fstat(fd, &st) != 0) { err = "파일 정보를 읽을 수 없습니다"; return false; }
+    if (st.st_size < 0x200) { err = "파일 크기를 알 수 없거나 너무 작습니다 (클라우드 파일이면 기기에 먼저 내려받아 주세요)"; return false; }
     size_t size = size_t(st.st_size);
-    void* p = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
-    if (p == MAP_FAILED) { err = "파일을 메모리에 연결하지 못했습니다(mmap)"; return false; }
+    uint8_t header[0x200];
+    if (pread(fd, header, sizeof header, 0) != ssize_t(sizeof header)) { err = "파일을 읽을 수 없습니다"; return false; }
+    // 헤더(앞 512바이트)만 읽어 검사. 코드 위치가 파일 안에 있는지는 실제 파일 크기로 확인
     RomInfo info;
-    if (!parseRomHeader(static_cast<const uint8_t*>(p), size, info, err)) { munmap(p, size); return false; }
+    if (!parseRomHeaderSized(header, sizeof header, size, info, err)) return false;
+    int dupFd = dup(fd);
+    if (dupFd < 0) { err = "파일을 열어 둘 수 없습니다"; return false; }
     isLoaded = false;
-    unmapRom();
+    closeRom();
     romData.clear(); romData.shrink_to_fit();
-    mapped = p; mappedSize = size;
-    romPtr = static_cast<const uint8_t*>(p); romSize = size;
+    romFd = dupFd;
+    romSize = size;
     rom = info;
     return finishLoad(err);
 }
@@ -62,7 +84,7 @@ bool Nds::loadRomPath(const std::string& path, std::string& err) {
     int fd = open(path.c_str(), O_RDONLY);
     if (fd < 0) { err = "파일을 열 수 없습니다: " + path; return false; }
     bool ok = loadRomFile(fd, err);
-    close(fd);                // mmap은 파일을 닫아도 유지됨
+    close(fd);                // 복제한 번호를 따로 보관하므로 닫아도 됨
     return ok;
 }
 
@@ -77,9 +99,15 @@ bool Nds::finishLoad(std::string&) {
 // '직접 부팅(Direct Boot)': 원래는 BIOS+펌웨어가 하는 일을 에뮬레이터가 대신 함
 // → 닌텐도 BIOS/펌웨어 파일 없이도 시작 가능 (단, 일부 게임은 BIOS 함수가 필요해 나중에 HLE로 흉내)
 void Nds::directBoot() {
-    for (uint32_t i = 0; i < rom.arm9.size; ++i) bus9.write8(rom.arm9.ramAddress + i, romPtr[rom.arm9.romOffset + i]);
-    for (uint32_t i = 0; i < rom.arm7.size; ++i) bus7.write8(rom.arm7.ramAddress + i, romPtr[rom.arm7.romOffset + i]);
-    for (uint32_t i = 0; i < 0x170; ++i) bus9.write8(0x027FFE00 + i, romPtr[i]); // 헤더 사본 (게임이 참조)
+    std::vector<uint8_t> buf;
+    auto copyIn = [&](Bus& bus, uint32_t ram, uint32_t romOff, uint32_t size) {
+        buf.resize(size);
+        readRom(romOff, buf.data(), size);
+        for (uint32_t i = 0; i < size; ++i) bus.write8(ram + i, buf[i]);
+    };
+    copyIn(bus9, rom.arm9.ramAddress, rom.arm9.romOffset, rom.arm9.size);
+    copyIn(bus7, rom.arm7.ramAddress, rom.arm7.romOffset, rom.arm7.size);
+    copyIn(bus9, 0x027FFE00, 0, 0x170);                       // 헤더 사본 (게임이 참조)
 
     arm9.reset(rom.arm9.entry);
     arm7.reset(rom.arm7.entry);
@@ -170,7 +198,13 @@ void Nds::runCardDma() {
             uint32_t cnt = io.dma[ch].cnt;
             unsigned m = arm9 ? (cnt >> 27) & 7 : (cnt >> 28) & 3;
             if (!(cnt & 0x80000000u) || m != (arm9 ? 5u : 2u)) continue;
-            while (mem.card.transferActive() && (io.dma[ch].cnt & 0x80000000u)) runDma(arm9, ch);
+            // DMA가 카드 데이터 포트(0x04100010)를 읽지 않게 잘못 설정되면 카드 전송이 끝나지 않음
+            // → 진행이 없으면 바로 멈춤 (예전엔 여기서 무한 반복 = 앱 멈춤)
+            for (int guard = 0; guard < 4096 && mem.card.transferActive() && (io.dma[ch].cnt & 0x80000000u); ++guard) {
+                size_t before = mem.card.readPosition();
+                runDma(arm9, ch);
+                if (mem.card.transferActive() && mem.card.readPosition() == before) break;
+            }
             return;
         }
     }

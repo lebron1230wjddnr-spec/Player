@@ -7,6 +7,7 @@
 //   세이브   : AUXSPICNT/AUXSPIDATA(0x040001A0/A2)로 1바이트씩 주고받는 SPI 통신
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace nds {
@@ -14,11 +15,13 @@ namespace nds {
 class Card {
 public:
     // ── ROM ──
-    const uint8_t* rom = nullptr;                   // ROM 전체 (파일을 메모리에 '연결'만 한 것, 복사 아님)
+    // ROM 읽기 함수: 파일에서 필요한 부분만 그때그때 읽음 (512MB를 메모리에 올리지 않음)
+    std::function<void(size_t offset, uint8_t* dst, size_t n)> readRom;
     size_t romSize = 0;
     uint32_t romCtrl = 0;
     uint8_t command[8] = {};
     bool transferActive() const { return romCtrl & 0x80000000u; }
+    size_t readPosition() const { return readPos; }  // 지금까지 꺼낸 바이트 수 (진행 확인용)
     void writeRomCtrl(uint32_t v, uint32_t mask);   // 시작 비트가 켜지면 전송 준비
     uint32_t readData();                            // 0x04100010: 다음 4바이트 (끝나면 transferDone=true)
     bool takeTransferDone() { bool d = transferDone; transferDone = false; return d; }

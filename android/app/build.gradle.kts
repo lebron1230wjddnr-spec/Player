@@ -13,7 +13,8 @@ android {
         minSdk = 26            // 안드로이드 8.0 이상
         targetSdk = 35
         versionCode = 1
-        versionName = "0.1"
+        // 버전 이름에 빌드한 커밋을 붙임 → 오류 보고에서 어떤 빌드인지 바로 알 수 있음
+        versionName = "0.2-" + (System.getenv("GITHUB_SHA")?.take(7) ?: "local")
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // 실기기 + 에뮬레이터
         externalNativeBuild { cmake { cppFlags += "-O2" } }
     }
@@ -30,4 +31,5 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    buildFeatures { buildConfig = true }
 }

@@ -9,6 +9,7 @@ namespace nds {
 
 class Arm {
 public:
+    uint32_t currentPc() const { return curPc; }   // 지금 실행 중인 명령 주소 (오류 보고용)
     Arm(Bus& bus, Memory& mem, bool isArm9) : bus(bus), mem(mem), io(isArm9 ? mem.io9 : mem.io7), isArm9(isArm9) {}
 
     uint32_t r[16] = {};   // r13=SP(스택), r14=LR(복귀주소), r15=PC(다음 명령 위치)
