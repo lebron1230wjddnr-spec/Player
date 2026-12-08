@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- 저장소 권한 없이 '파일 선택기(SAF)'로 사용자가 고른 ROM만 읽음 -->
+    <!-- 두 기기 연결(핫스팟/같은 Wi-Fi): 기기끼리 직접 통신. 인터넷 서버는 쓰지 않음 -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:label="NDS Emu"
         android:theme="@android:style/Theme.Material.NoActionBar">

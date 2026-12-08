@@ -2,6 +2,7 @@ package com.example.ndsemu
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.media.AudioAttributes
@@ -13,6 +14,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
 import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -29,6 +31,9 @@ class MainActivity : Activity() {
     @Volatile private var running = false
     private var emuThread: Thread? = null
     @Volatile private var keyMask = 0
+    @Volatile private var remoteKeys = 0          // 연결된 다른 기기에서 누른 버튼
+    @Volatile private var linkServer: LinkServer? = null   // 이 기기가 본체일 때
+    private var linkClient: LinkClient? = null              // 이 기기가 화면만 받을 때
     private var romLoaded = false
     private var saveFile: File? = null
 
@@ -56,19 +61,28 @@ class MainActivity : Activity() {
         val modeButton = Button(this).apply {
             text = screens.mode.label
             setOnClickListener {
-                val modes = DualScreenView.Mode.values()
-                screens.mode = modes[(screens.mode.ordinal + 1) % modes.size]
+                val client = linkClient
+                if (client != null) {
+                    // 받는 기기: 위 ↔ 아래 화면만 바꿔 받음
+                    screens.mode = if (screens.mode == DualScreenView.Mode.TOP) DualScreenView.Mode.BOTTOM else DualScreenView.Mode.TOP
+                    client.want(if (screens.mode == DualScreenView.Mode.TOP) 0 else 1)
+                } else {
+                    val modes = DualScreenView.Mode.values()
+                    screens.mode = modes[(screens.mode.ordinal + 1) % modes.size]
+                    prefs.edit().putString("screenMode", screens.mode.name).apply()
+                }
                 text = screens.mode.label
-                prefs.edit().putString("screenMode", screens.mode.name).apply()
             }
         }
+        modeButtonRef = modeButton
+        val linkButton = Button(this).apply { text = "기기 연결"; setOnClickListener { showLinkDialog() } }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
             addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                addView(openButton); addView(modeButton); addView(statusText)
+                addView(openButton); addView(modeButton); addView(linkButton); addView(statusText)
             })
             addView(screens, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(buildControls())
@@ -97,10 +111,95 @@ class MainActivity : Activity() {
                 MotionEvent.ACTION_DOWN -> { keyMask = keyMask or bit; v.isPressed = true }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { keyMask = keyMask and bit.inv(); v.isPressed = false }
             }
-            NativeCore.setKeys(keyMask)
+            applyKeys()
             true
         }
     }
+
+    private var modeButtonRef: Button? = null
+
+    /** 버튼 상태 반영: 받는 기기면 본체로 보내고, 본체면 내 버튼 + 연결된 기기 버튼을 합쳐서 적용 */
+    private fun applyKeys() {
+        val client = linkClient
+        if (client != null) client.sendKeys(keyMask) else NativeCore.setKeys(keyMask or remoteKeys)
+    }
+
+    /**
+     * 두 기기 연결 메뉴.
+     * 핫스팟 사용법: 본체 기기에서 핫스팟을 켬 → 다른 기기가 그 핫스팟에 접속 → 아래 메뉴에서 각각 선택
+     */
+    private fun showLinkDialog() {
+        val items = arrayOf(
+            "이 기기가 본체 (게임 실행 + 화면 보내기)",
+            "화면 받기: 아래 화면 (터치 가능)",
+            "화면 받기: 위 화면",
+            "주소를 직접 입력해서 받기",
+            "연결 끊기",
+        )
+        AlertDialog.Builder(this)
+            .setTitle("두 기기로 나눠 보기 (핫스팟 / 같은 Wi-Fi)")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> startHost()
+                    1 -> startClient(null, 1)
+                    2 -> startClient(null, 0)
+                    3 -> askAddress()
+                    4 -> stopLink()
+                }
+            }
+            .show()
+    }
+
+    private fun askAddress() {
+        val edit = EditText(this).apply { hint = "예: 192.168.43.1" }
+        AlertDialog.Builder(this)
+            .setTitle("본체 화면에 표시된 주소")
+            .setView(edit)
+            .setPositiveButton("아래 화면 받기") { _, _ -> startClient(edit.text.toString().trim(), 1) }
+            .setNegativeButton("위 화면 받기") { _, _ -> startClient(edit.text.toString().trim(), 0) }
+            .show()
+    }
+
+    @Volatile private var linkStatus = ""
+    private fun setStatus(msg: String) { linkStatus = "  |  $msg"; runOnUiThread { statusText.text = msg } }
+
+    private fun startHost() {
+        stopLink()
+        if (!romLoaded) toast("본체에서 ROM을 열어 주세요. 연결은 미리 기다려 둡니다")
+        linkServer = LinkServer(
+            onKeys = { remoteKeys = it; if (romLoaded) NativeCore.setKeys(keyMask or remoteKeys) },
+            onTouch = { d, x, y -> if (romLoaded) NativeCore.setTouch(d, x, y) },
+            onStatus = { setStatus(it) },
+        ).also { it.start() }
+        // 본체는 보통 위 화면을 보여 줌 (아래 화면은 받는 기기로)
+        screens.mode = DualScreenView.Mode.TOP
+        modeButtonRef?.text = screens.mode.label
+    }
+
+    private fun startClient(host: String?, screen: Int) {
+        stopLink()
+        stopEmulation()          // 받는 기기는 게임을 직접 돌리지 않음 (배터리 절약)
+        romLoaded = false
+        val client = LinkClient(
+            onFrame = { which, px -> screens.submitOne(which, px) },
+            onStatus = { setStatus(it) },
+        )
+        linkClient = client
+        screens.mode = if (screen == 0) DualScreenView.Mode.TOP else DualScreenView.Mode.BOTTOM
+        modeButtonRef?.text = screens.mode.label
+        screens.touchSink = { d, x, y -> client.sendTouch(d, x, y) }
+        client.connect(host?.takeIf { it.isNotEmpty() }, screen)
+    }
+
+    private fun stopLink() {
+        linkServer?.stop(); linkServer = null
+        remoteKeys = 0
+        linkStatus = ""
+        linkClient?.close(); linkClient = null
+        screens.touchSink = { d, x, y -> NativeCore.setTouch(d, x, y) }
+    }
+
+    override fun onDestroy() { stopLink(); super.onDestroy() }
 
     @Deprecated("Activity 기본 API 사용 (의존성 최소화)")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -119,6 +218,7 @@ class MainActivity : Activity() {
     private fun loadRom(uri: Uri) {
         if (loading) return
         loading = true
+        if (linkClient != null) stopLink()   // 받는 기기였다면 연결을 끊고 본체로
         stopEmulation()
         romLoaded = false
         statusText.text = "불러오는 중…"
@@ -166,15 +266,16 @@ class MainActivity : Activity() {
                 NativeCore.runFrame()
                 NativeCore.copyScreens(top, bottom)
                 screens.submitFrame(top, bottom)
+                linkServer?.offerFrame(top, bottom)          // 연결된 기기가 있으면 화면 전송
                 if (audio != null) {
                     // 소리를 '막히는 방식'으로 써서 속도를 맞춤: 오디오 버퍼가 차 있으면 기다림 → 게임 속도 = 소리 속도
                     val n = NativeCore.readAudio(pcm)
                     if (n > 0) audio.write(pcm, 0, n * 2, AudioTrack.WRITE_BLOCKING)
-                    if (++frames % 30 == 0) { val s = NativeCore.status(); runOnUiThread { statusText.text = s } }
+                    if (++frames % 30 == 0) { val s = NativeCore.status() + linkStatus; runOnUiThread { statusText.text = s } }
                     if (frames % 60 == 0) flushSave()
                     continue
                 }
-                if (++frames % 30 == 0) { val s = NativeCore.status(); runOnUiThread { statusText.text = s } }
+                if (++frames % 30 == 0) { val s = NativeCore.status() + linkStatus; runOnUiThread { statusText.text = s } }
                 if (frames % 60 == 0) flushSave()              // 1초마다 바뀐 세이브를 파일로
                 // (소리 장치가 없을 때만) 60fps 맞추기: 너무 빠르면 기다림
                 next += frameNs

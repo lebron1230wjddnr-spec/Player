@@ -19,6 +19,17 @@ import kotlin.math.min
 class DualScreenView(context: Context) : View(context) {
     enum class Mode(val label: String) { BOTH("두 화면"), TOP("위 화면만"), BOTTOM("아래 화면만") }
 
+    /** 터치를 어디로 보낼지 (기본: 이 기기의 에뮬레이터. 받는 기기에서는 본체로 전송) */
+    var touchSink: (Boolean, Int, Int) -> Unit = { d, x, y -> NativeCore.setTouch(d, x, y) }
+
+    /** 받는 기기용: 한 화면만 갱신 (0=위, 1=아래) */
+    fun submitOne(screen: Int, px: IntArray) {
+        synchronized(this) {
+            (if (screen == 0) top else bottom).setPixels(px, 0, NativeCore.WIDTH, 0, 0, NativeCore.WIDTH, NativeCore.HEIGHT)
+        }
+        postInvalidateOnAnimation()
+    }
+
     var mode = Mode.BOTH
         set(value) { field = value; layoutRects(width, height); invalidate() }
 
@@ -84,8 +95,8 @@ class DualScreenView(context: Context) : View(context) {
         val x = ((e.x - bottomRect.left) * 256 / bottomRect.width()).toInt().coerceIn(0, 255)
         val y = ((e.y - bottomRect.top) * 192 / bottomRect.height()).toInt().coerceIn(0, 191)
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> NativeCore.setTouch(inside, x, y)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> NativeCore.setTouch(false, 0, 0)
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> touchSink(inside, x, y)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> touchSink(false, 0, 0)
         }
         return true
     }
