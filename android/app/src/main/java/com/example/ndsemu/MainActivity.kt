@@ -14,6 +14,7 @@ import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import java.io.File
 
 /**
  * 흐름: [ROM 열기] → 파일 선택기 → 바이트 읽기 → NativeCore.loadRom
@@ -26,6 +27,7 @@ class MainActivity : Activity() {
     private var emuThread: Thread? = null
     @Volatile private var keyMask = 0
     private var romLoaded = false
+    private var saveFile: File? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -96,6 +98,10 @@ class MainActivity : Activity() {
         if (bytes == null) { toast("파일을 읽을 수 없습니다"); return }
         val err = NativeCore.loadRom(bytes)
         if (err != null) { toast("불러오기 실패: $err"); return }
+        // 세이브: 앱 내부 저장소 saves/<게임코드_제목>.sav (다른 앱은 접근 불가)
+        saveFile = File(File(filesDir, "saves").apply { mkdirs() }, NativeCore.gameId() + ".sav").also {
+            if (it.exists()) NativeCore.loadSave(it.readBytes())
+        }
         romLoaded = true
         startEmulation()
     }
@@ -114,6 +120,7 @@ class MainActivity : Activity() {
                 NativeCore.copyScreens(top, bottom)
                 screens.submitFrame(top, bottom)
                 if (++frames % 30 == 0) { val s = NativeCore.status(); runOnUiThread { statusText.text = s } }
+                if (frames % 60 == 0) flushSave()              // 1초마다 바뀐 세이브를 파일로
                 // 60fps 맞추기: 너무 빠르면 기다림. TODO: 오디오 기준 동기화로 교체
                 next += frameNs
                 val wait = next - System.nanoTime()
@@ -127,6 +134,16 @@ class MainActivity : Activity() {
         running = false
         emuThread?.join()
         emuThread = null
+        flushSave()
+    }
+
+    /** 바뀐 세이브가 있으면 임시 파일에 쓴 뒤 바꿔치기 (쓰는 도중 꺼져도 기존 세이브가 깨지지 않게) */
+    private fun flushSave() {
+        val file = saveFile ?: return
+        val data = NativeCore.takeSaveIfDirty() ?: return
+        val tmp = File(file.path + ".tmp")
+        tmp.writeBytes(data)
+        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
     }
 
     override fun onPause() { super.onPause(); stopEmulation() }

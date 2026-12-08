@@ -1,6 +1,7 @@
 // jni_bridge.cpp — Kotlin ↔ C++ 연결 다리(JNI)
 // Kotlin의 NativeCore.xxx() 호출 → 여기 함수 → nds::Nds 코어
 #include <jni.h>
+#include <cctype>
 #include <mutex>
 #include <vector>
 #include "nds.h"
@@ -53,6 +54,35 @@ Java_com_example_ndsemu_NativeCore_status(JNIEnv* env, jobject) {
     std::lock_guard<std::mutex> g(gLock);
     std::string s = emu().loaded() ? ("[" + emu().info().title + "] " + emu().status()) : emu().status();
     return env->NewStringUTF(s.c_str());
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_ndsemu_NativeCore_gameId(JNIEnv* env, jobject) {
+    std::lock_guard<std::mutex> g(gLock);
+    std::string id = emu().info().gameCode + "_" + emu().info().title;   // 세이브 파일 이름용
+    for (char& c : id) if (!isalnum(static_cast<unsigned char>(c)) && c != '_') c = '_';
+    return env->NewStringUTF(id.c_str());
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_ndsemu_NativeCore_loadSave(JNIEnv* env, jobject, jbyteArray data) {
+    jsize n = env->GetArrayLength(data);
+    std::vector<uint8_t> buf(static_cast<size_t>(n));
+    env->GetByteArrayRegion(data, 0, n, reinterpret_cast<jbyte*>(buf.data()));
+    std::lock_guard<std::mutex> g(gLock);
+    emu().loadSave(buf);
+}
+
+// 세이브가 바뀌었으면 내용을 돌려주고 '바뀜' 표시를 지움. 안 바뀌었으면 null
+JNIEXPORT jbyteArray JNICALL
+Java_com_example_ndsemu_NativeCore_takeSaveIfDirty(JNIEnv* env, jobject) {
+    std::lock_guard<std::mutex> g(gLock);
+    if (!emu().saveDirty()) return nullptr;
+    const auto& s = emu().saveData();
+    jbyteArray arr = env->NewByteArray(static_cast<jsize>(s.size()));
+    env->SetByteArrayRegion(arr, 0, static_cast<jsize>(s.size()), reinterpret_cast<const jbyte*>(s.data()));
+    emu().clearSaveDirty();
+    return arr;
 }
 
 } // extern "C"

@@ -12,15 +12,17 @@ Nds::Nds() { wireCallbacks(); }
 
 void Nds::wireCallbacks() {
     mem.startDma = [this](bool arm9, int ch) { runDma(arm9, ch); };
+    mem.cardStarted = [this] { runCardDma(); };
+    mem.card.rom = &romData;
 }
 
 bool Nds::loadRom(std::vector<uint8_t> data, std::string& err) {
     RomInfo info;
     if (!parseRomHeader(data, info, err)) return false;
     mem = Memory();          // 모든 메모리 초기화
-    wireCallbacks();
     rom = info;
     romData = std::move(data);
+    wireCallbacks();         // 세이브는 비워짐 → 앱이 loadRom 다음에 loadSave로 넣어 줌
     directBoot();
     isLoaded = true;
     return true;
@@ -105,6 +107,22 @@ void Nds::runDma(bool arm9, int ch) {
         if (dstCtl == 3) d.curDst = d.dst;
     } else d.cnt &= ~0x80000000u;                                  // 1회용: 끝나면 꺼짐
     if (cnt & (1u << 30)) (arm9 ? mem.io9 : mem.io7).request(IrqDma0 << ch);
+}
+
+// 카드 전송이 시작되면, '카드 DMA'로 설정된 채널이 데이터를 전부 가져감
+// (ARM9은 DMA 모드 5, ARM7은 모드 2) → 게임은 DMA가 끝나기만 기다리면 됨
+void Nds::runCardDma() {
+    for (int cpu = 0; cpu < 2 && mem.card.transferActive(); ++cpu) {
+        bool arm9 = cpu == 0;
+        CpuIo& io = arm9 ? mem.io9 : mem.io7;
+        for (int ch = 0; ch < 4; ++ch) {
+            uint32_t cnt = io.dma[ch].cnt;
+            unsigned m = arm9 ? (cnt >> 27) & 7 : (cnt >> 28) & 3;
+            if (!(cnt & 0x80000000u) || m != (arm9 ? 5u : 2u)) continue;
+            while (mem.card.transferActive() && (io.dma[ch].cnt & 0x80000000u)) runDma(arm9, ch);
+            return;
+        }
+    }
 }
 
 void Nds::triggerDma(bool arm9, unsigned mode) {

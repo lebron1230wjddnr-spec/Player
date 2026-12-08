@@ -83,6 +83,12 @@ void Memory::tickTimers(int cycles) {
     }
 }
 
+// ─────────────── 게임카드 ───────────────
+void Memory::finishCardIfDone() {
+    if (!card.takeTransferDone()) return;
+    if (card.spiCnt & 0x4000) { io9.request(IrqCardDone); io7.request(IrqCardDone); } // [단순화] 두 CPU 모두에 알림
+}
+
 // ─────────────── DMA 설정 쓰기 ───────────────
 void Memory::writeDmaCnt(bool arm9, int ch, uint32_t v, uint32_t mask) {
     Dma& d = (arm9 ? io9 : io7).dma[ch];
@@ -147,6 +153,11 @@ uint32_t Memory::ioRead32(uint32_t a, bool arm9) {
     case 0x04000244:
         return arm9 ? (vram.cnt[4] | (vram.cnt[5] << 8) | (vram.cnt[6] << 16) | (uint32_t(wramCnt) << 24)) : 0;
     case 0x04000248: return arm9 ? (vram.cnt[7] | (vram.cnt[8] << 8)) : 0;
+    case 0x040001A0: return card.spiCnt | (uint32_t(card.spiData) << 16);
+    case 0x040001A4: return card.romCtrl;
+    case 0x040001A8: return 0;                                       // 명령 레지스터는 쓰기 전용
+    case 0x040001AC: return 0;
+    case 0x04100010: { uint32_t d = card.readData(); finishCardIfDone(); return d; }
     case 0x04000300: return 1;                                       // POSTFLG: 부팅 완료
     case 0x04100000: {                                               // IPC FIFO 받기: 상대 우편함에서 꺼냄
         CpuIo& other = arm9 ? io7 : io9;
@@ -226,6 +237,19 @@ void Memory::ioWrite32(uint32_t a, uint32_t v, uint32_t mask, bool arm9) {
         if (io.sendFifo.size() >= 16) { io.fifoCnt |= 0x4000; return; }   // 가득 참 = 오류
         io.sendFifo.push_back(v);
         if (io.sendFifo.size() == 1 && (other.fifoCnt & 0x0400)) other.request(IrqIpcRecvNotEmpty);
+        return;
+    case 0x040001A0:
+        if (mask & 0xFFFF) card.writeSpiCnt(uint16_t(v), uint16_t(mask));
+        if (mask & 0x00FF0000) card.writeSpiData(uint8_t(v >> 16));
+        return;
+    case 0x040001A4:
+        card.writeRomCtrl(v, mask);
+        finishCardIfDone();
+        if (card.transferActive() && cardStarted) cardStarted();
+        return;
+    case 0x040001A8: case 0x040001AC:                                // 카드 명령 8바이트
+        for (int i = 0; i < 4; ++i)
+            if (mask & (0xFFu << (8 * i))) card.command[(a - 0x040001A8) + i] = uint8_t(v >> (8 * i));
         return;
     case 0x04000208: io.ime = merge(io.ime, v, mask) & 1; return;
     case 0x04000210: io.ie = merge(io.ie, v, mask); return;
