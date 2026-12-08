@@ -13,10 +13,74 @@ static inline uint32_t ror32(uint32_t v, unsigned s) { s &= 31; return s ? (v >>
 
 void Arm::reset(uint32_t entry) {
     for (auto& x : r) x = 0;
-    cpsr = 0x1F;            // System 모드, ARM 상태, 인터럽트 허용
+    for (int i = 0; i < 6; ++i) bankSp[i] = bankLr[i] = spsr[i] = 0;
+    cpsr = ModeSys;         // System 모드, ARM 상태, 인터럽트 허용
     branchExchange(entry);  // 시작 주소 bit0=1이면 Thumb으로 시작
-    halted = false;
+    halted = sleeping = intrWaitActive = false;
     haltReason.clear();
+}
+
+// ───────────────────────── CPU 모드와 레지스터 보관함 ─────────────────────────
+
+int Arm::bankIndex(uint32_t mode) {
+    switch (mode) {
+    case ModeFiq: return 1;
+    case ModeIrq: return 2;
+    case ModeSvc: return 3;
+    case ModeAbt: return 4;
+    case ModeUnd: return 5;
+    default: return 0;      // USR, SYS (그리고 잘못된 모드 값)
+    }
+}
+
+// 모드 전환: 지금 모드의 r13/r14를 보관함에 넣고, 새 모드의 것을 꺼냄
+void Arm::setMode(uint32_t mode) {
+    int oldIdx = bankIndex(cpsr & 0x1F), newIdx = bankIndex(mode);
+    if (oldIdx != newIdx) {
+        bankSp[oldIdx] = r[13]; bankLr[oldIdx] = r[14];
+        r[13] = bankSp[newIdx]; r[14] = bankLr[newIdx];
+        if (oldIdx == 1 || newIdx == 1) {
+            uint32_t* save = (oldIdx == 1) ? fiqHi : usrHi;
+            uint32_t* load = (newIdx == 1) ? fiqHi : usrHi;
+            for (int i = 0; i < 5; ++i) { save[i] = r[8 + i]; r[8 + i] = load[i]; }
+        }
+    }
+    cpsr = (cpsr & ~0x1Fu) | mode;
+}
+
+void Arm::setModeSp(uint32_t mode, uint32_t sp) {
+    if (bankIndex(mode) == bankIndex(cpsr & 0x1F)) r[13] = sp;
+    else bankSp[bankIndex(mode)] = sp;
+}
+
+// 인터럽트 진입. 원래는 BIOS의 처리 코드가 하는 일을 그대로 흉내:
+//   레지스터 저장(r0-r3, r12, lr) → 게임이 등록한 처리 함수 호출 → 돌아오면 복원
+void Arm::enterIrq() {
+    uint32_t returnTo = r[15];                 // 다음에 실행할 명령
+    uint32_t oldCpsr = cpsr;
+    setMode(ModeIrq);
+    spsr[2] = oldCpsr;
+    r[14] = returnTo + 4;                      // 실제 CPU 규칙: LR_irq = 다음 명령 + 4
+    cpsr = (cpsr | I) & ~T;                    // 인터럽트 중 또 인터럽트 금지, ARM 상태
+    sleeping = false;
+
+    uint32_t sp = r[13] - 24;                  // STMFD sp!, {r0-r3, r12, lr}
+    const int regs[6] = {0, 1, 2, 3, 12, 14};
+    for (int i = 0; i < 6; ++i) bus.write32(sp + 4 * i, r[regs[i]]);
+    r[13] = sp;
+    r[14] = kIrqReturnMagic;                   // 처리 함수가 BX LR 하면 여기로 → leaveIrq
+    uint32_t handler = bus.read32(irqHandlerAddress());
+    if (isArm9) branchExchange(handler); else r[15] = handler & ~3u;
+}
+
+void Arm::leaveIrq() {                         // LDMFD sp!, {r0-r3, r12, lr} ; SUBS pc, lr, #4
+    uint32_t sp = r[13];
+    const int regs[6] = {0, 1, 2, 3, 12, 14};
+    for (int i = 0; i < 6; ++i) r[regs[i]] = bus.read32(sp + 4 * i);
+    r[13] = sp + 24;
+    uint32_t target = r[14] - 4;
+    setCpsr(curSpsr());
+    r[15] = target & (thumb() ? ~1u : ~3u);
 }
 
 void Arm::unimplemented(uint32_t ins, const char* what) {
@@ -27,7 +91,12 @@ void Arm::unimplemented(uint32_t ins, const char* what) {
     halted = true;          // 모르는 명령은 조용히 넘기지 않고 멈춰서 원인을 알려줌
 }
 
-void Arm::run(int n) { while (n-- > 0 && !halted) step(); }
+void Arm::run(int n) {
+    while (n-- > 0 && !halted) {
+        if (sleeping && !io.pending()) return;   // 잠자는 중: 할 일 없음 → 바로 반환 (배터리 절약)
+        step();
+    }
+}
 
 bool Arm::condition(uint32_t c) const {
     switch (c) {
@@ -51,6 +120,13 @@ bool Arm::condition(uint32_t c) const {
 }
 
 void Arm::step() {
+    if (sleeping) {
+        if (!io.pending()) return;
+        sleeping = false;                        // 인터럽트 신호가 오면 깨어남 (IME와 무관)
+    }
+    if ((io.ime & 1) && io.pending() && !(cpsr & I)) enterIrq();
+    if (r[15] == kIrqReturnMagic) { leaveIrq(); return; }
+
     curPc = r[15];
     if (thumb()) {
         uint16_t ins = bus.read16(curPc);
@@ -142,14 +218,19 @@ void Arm::armStep(uint32_t ins) {
     if ((ins & 0x0F900090) == 0x01000080 || (ins & 0x0F9000F0) == 0x01000050) {
         unimplemented(ins, "ARMv5E DSP 명령(SMLAxy/QADD)"); return;                    // TODO
     }
-    if ((ins & 0x0FBF0FFF) == 0x010F0000) { r[(ins >> 12) & 15] = cpsr; return; }      // MRS
+    if ((ins & 0x0FBF0FFF) == 0x010F0000) {                                             // MRS
+        r[(ins >> 12) & 15] = (ins & (1u << 22)) ? curSpsr() : cpsr;
+        return;
+    }
     if ((ins & 0x0DB0F000) == 0x0120F000) {                                             // MSR
         uint32_t v = (ins & (1u << 25)) ? ror32(ins & 0xFF, ((ins >> 8) & 15) * 2) : reg(ins & 15);
         uint32_t mask = 0;
         if (ins & (1u << 19)) mask |= 0xFF000000;   // 플래그
-        if (ins & (1u << 16)) mask |= 0x000000FF;   // 제어(모드)
-        if (!(ins & (1u << 22))) cpsr = (cpsr & ~mask) | (v & mask);
-        return; // TODO: SPSR, 모드별 레지스터 뱅킹
+        if (ins & (1u << 16)) mask |= 0x000000FF;   // 제어(모드, I, T)
+        if (ins & (1u << 22)) { uint32_t& sp = curSpsr(); sp = (sp & ~mask) | (v & mask); return; }
+        if (!privileged()) mask &= 0xFF000000;      // 사용자 모드는 플래그만 바꿀 수 있음
+        setCpsr((cpsr & ~mask) | (v & mask));
+        return;
     }
 
     switch ((ins >> 25) & 7) {
@@ -164,9 +245,58 @@ void Arm::armStep(uint32_t ins) {
         r[15] = curPc + 8 + off;
         return;
     }
-    case 7: if ((ins & 0x0F000000) == 0x0F000000) { unimplemented(ins, "SWI(BIOS 호출)"); return; } [[fallthrough]];
-    default: unimplemented(ins, "코프로세서 명령");                // TODO: ARM9 CP15(캐시/TCM 설정)
+    case 7:
+        if ((ins & 0x0F000000) == 0x0F000000) { hleSwi((ins >> 16) & 0xFF); return; }   // SWI: BIOS 함수
+        coprocessor(ins); return;
+    default: unimplemented(ins, "코프로세서 메모리 전송"); return;
     }
+}
+
+// MCR/MRC: ARM9의 CP15(시스템 제어 장치) 읽기/쓰기
+void Arm::coprocessor(uint32_t ins) {
+    if (!(ins & (1u << 4)) || ((ins >> 8) & 15) != 15 || !isArm9) { unimplemented(ins, "코프로세서 명령"); return; }
+    bool read = ins & (1u << 20);
+    unsigned cn = (ins >> 16) & 15, cm = ins & 15, op2 = (ins >> 5) & 7;
+    int rd = (ins >> 12) & 15;
+    unsigned id = (cn << 8) | (cm << 4) | op2;
+    if (read) {
+        uint32_t v = 0;
+        switch (id) {
+        case 0x000: v = 0x41059461; break;     // CPU 식별값 (ARM946E-S)
+        case 0x001: v = 0x0F0D2112; break;     // 캐시 종류
+        case 0x100: v = cp15Control; break;
+        case 0x910: v = cp15Dtcm; break;
+        case 0x911: v = cp15Itcm; break;
+        default: v = 0; break;                  // TODO: 메모리 보호 영역(c6) 등은 값만 0
+        }
+        if (rd == 15) cpsr = (cpsr & 0x0FFFFFFF) | (v & 0xF0000000); else r[rd] = v;
+        return;
+    }
+    uint32_t v = reg(rd);
+    switch (id) {
+    case 0x100: cp15WriteControl(v); break;
+    case 0x910: cp15WriteDtcm(v); break;
+    case 0x911: cp15WriteItcm(v); break;
+    case 0x704: case 0x782: sleeping = true; break;   // '인터럽트 올 때까지 대기' (전력 절약)
+    default: break;                                   // 캐시 비우기 등 → 에뮬에선 할 일 없음
+    }
+}
+
+void Arm::cp15WriteControl(uint32_t v) {
+    cp15Control = (cp15Control & ~0x000FF085u) | (v & 0x000FF085u);
+    mem.dtcmOn = cp15Control & (1u << 16);
+    mem.itcmOn = cp15Control & (1u << 18);
+}
+
+void Arm::cp15WriteDtcm(uint32_t v) {           // bit1-5: 크기(512 << n), bit12-31: 시작 주소
+    cp15Dtcm = v;
+    mem.dtcmBase = v & 0xFFFFF000;
+    mem.dtcmSize = 512u << ((v >> 1) & 0x1F);
+}
+
+void Arm::cp15WriteItcm(uint32_t v) {           // ITCM은 항상 주소 0에서 시작
+    cp15Itcm = v;
+    mem.itcmSize = 512u << ((v >> 1) & 0x1F);
 }
 
 // 두 번째 피연산자 계산 (즉치값 회전 또는 레지스터 시프트)
@@ -227,9 +357,14 @@ void Arm::dataProcessing(uint32_t ins) {
     case 0xE: res = rn & ~op2; logical = true; break;              // BIC
     case 0xF: res = ~op2; logical = true; break;                   // MVN
     }
+    if (s && rd == 15) {                            // 예외에서 복귀: SUBS pc, lr, #4 등
+        if (write) r[15] = res;
+        setCpsr(curSpsr());
+        r[15] &= thumb() ? ~1u : ~3u;
+        return;
+    }
     if (s && logical) { setNZ(res); setFlag(C, carry); }
     if (write) setReg(rd, res);
-    // TODO: S비트 + Rd=PC 이면 SPSR→CPSR 복원 (예외 복귀)
 }
 
 void Arm::singleTransfer(uint32_t ins) {   // LDR / STR / LDRB / STRB
@@ -279,7 +414,10 @@ void Arm::halfwordTransfer(uint32_t ins) { // LDRH / STRH / LDRSB / LDRSH
 }
 
 void Arm::blockTransfer(uint32_t ins) {    // LDM / STM (PUSH/POP)
-    if (ins & (1u << 22)) { unimplemented(ins, "LDM/STM ^(사용자 뱅크)"); return; }
+    bool userBank = (ins & (1u << 22)) && !((ins & (1u << 20)) && (ins & (1u << 15)));
+    bool restoreCpsr = (ins & (1u << 22)) && (ins & (1u << 20)) && (ins & (1u << 15));
+    uint32_t savedMode = cpsr & 0x1F;
+    if (userBank) setMode(ModeUsr);                  // ^ 표시: 사용자 모드 레지스터로 전송
     bool pre = ins & (1u << 24), up = ins & (1u << 23), wb = ins & (1u << 21), load = ins & (1u << 20);
     int rn = (ins >> 16) & 15;
     uint32_t list = ins & 0xFFFF;
@@ -293,11 +431,13 @@ void Arm::blockTransfer(uint32_t ins) {    // LDM / STM (PUSH/POP)
         if (!(list & (1u << i))) continue;
         if (load) {
             uint32_t v = bus.read32(a);
-            if (i == 15 && isArm9) branchExchange(v); else setReg(i, v);
+            if (i == 15 && isArm9 && !restoreCpsr) branchExchange(v); else setReg(i, v);
         } else bus.write32(a, i == 15 ? curPc + 12 : r[i]);
         a += 4;
     }
+    if (userBank) setMode(savedMode);
     if (wb && !(load && (list & (1u << rn)))) r[rn] = endBase;
+    if (restoreCpsr) { setCpsr(curSpsr()); r[15] &= thumb() ? ~1u : ~3u; }
 }
 
 void Arm::multiply(uint32_t ins) {         // MUL / MLA
@@ -475,7 +615,7 @@ void Arm::thumbStep(uint16_t ins) {
             if (!(load && (list & (1u << b)))) r[b] = a;
             return;
         }
-        if (((ins >> 8) & 15) == 0xF) { unimplemented(ins, "SWI(BIOS 호출)"); return; }  // [17]
+        if (((ins >> 8) & 15) == 0xF) { hleSwi(ins & 0xFF); return; }                    // [17] SWI
         if (((ins >> 8) & 15) == 0xE) { unimplemented(ins, "정의되지 않은 Thumb"); return; }
         if (condition((ins >> 8) & 15))                       // [16] 조건 분기 (BEQ, BNE ...)
             r[15] = curPc + 4 + uint32_t(int32_t(int8_t(ins & 0xFF)) * 2);
