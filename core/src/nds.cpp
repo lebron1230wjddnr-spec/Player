@@ -14,6 +14,7 @@ void Nds::wireCallbacks() {
     mem.startDma = [this](bool arm9, int ch) { runDma(arm9, ch); };
     mem.cardStarted = [this] { runCardDma(); };
     mem.card.rom = &romData;
+    mem.sound.bus = &bus7;
 }
 
 bool Nds::loadRom(std::vector<uint8_t> data, std::string& err) {
@@ -63,6 +64,7 @@ void Nds::runCpus(int arm7Cycles) {
         arm9.run(n * 2);                      // ARM9은 클럭이 2배
         arm7.run(n);
         mem.tickTimers(n);
+        mem.sound.advance(n);
         if (mem.io7.haltRequest) { mem.io7.haltRequest = false; arm7.sleeping = true; }
         arm7Cycles -= n;
     }

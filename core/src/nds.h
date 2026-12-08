@@ -33,6 +33,8 @@ public:
     void clearSaveDirty() { mem.card.saveDirty = false; }
     bool loaded() const { return isLoaded; }
     std::string status() const;                                 // 멈춘 이유 등
+    // 소리: 스테레오 16비트(L R L R…), 32768Hz. 꺼낸 프레임 수를 돌려줌
+    size_t readAudio(int16_t* out, size_t maxFrames) { return mem.sound.read(out, maxFrames); }
     const uint32_t* topScreen() const { return gpu.top; }
     const uint32_t* bottomScreen() const { return gpu.bottom; }
 

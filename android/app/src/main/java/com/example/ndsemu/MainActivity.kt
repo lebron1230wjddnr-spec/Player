@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
@@ -115,20 +118,49 @@ class MainActivity : Activity() {
             val frameNs = 1_000_000_000L / 60
             var next = System.nanoTime()
             var frames = 0
+            val audio = createAudioTrack()
+            val pcm = ShortArray(2048 * 2)
+            audio?.play()
             while (running) {
                 NativeCore.runFrame()
                 NativeCore.copyScreens(top, bottom)
                 screens.submitFrame(top, bottom)
+                if (audio != null) {
+                    // 소리를 '막히는 방식'으로 써서 속도를 맞춤: 오디오 버퍼가 차 있으면 기다림 → 게임 속도 = 소리 속도
+                    val n = NativeCore.readAudio(pcm)
+                    if (n > 0) audio.write(pcm, 0, n * 2, AudioTrack.WRITE_BLOCKING)
+                    if (++frames % 30 == 0) { val s = NativeCore.status(); runOnUiThread { statusText.text = s } }
+                    if (frames % 60 == 0) flushSave()
+                    continue
+                }
                 if (++frames % 30 == 0) { val s = NativeCore.status(); runOnUiThread { statusText.text = s } }
                 if (frames % 60 == 0) flushSave()              // 1초마다 바뀐 세이브를 파일로
-                // 60fps 맞추기: 너무 빠르면 기다림. TODO: 오디오 기준 동기화로 교체
+                // (소리 장치가 없을 때만) 60fps 맞추기: 너무 빠르면 기다림
                 next += frameNs
                 val wait = next - System.nanoTime()
                 if (wait > 0) Thread.sleep(wait / 1_000_000, (wait % 1_000_000).toInt())
                 else next = System.nanoTime()
             }
+            audio?.run { stop(); release() }
         }, "emu-thread").apply { start() }
     }
+
+    /** 32768Hz 스테레오 16비트 출력. 버퍼는 약 4프레임(≈70ms): 짧을수록 반응이 빠르지만 끊김 위험 */
+    private fun createAudioTrack(): AudioTrack? = try {
+        val format = AudioFormat.Builder()
+            .setSampleRate(NativeCore.SAMPLE_RATE)
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+            .build()
+        val minBytes = AudioTrack.getMinBufferSize(NativeCore.SAMPLE_RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT)
+        AudioTrack.Builder()
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            .setAudioFormat(format)
+            .setBufferSizeInBytes(maxOf(minBytes, 547 * 4 * 4))
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+    } catch (e: Exception) { null }   // 소리 장치가 없으면 소리 없이 시간 기준으로 실행
 
     private fun stopEmulation() {
         running = false

@@ -23,6 +23,10 @@ object NativeCore {
     external fun setTouch(down: Boolean, x: Int, y: Int)
     external fun status(): String
 
+    const val SAMPLE_RATE = 32768
+    /** 소리 꺼내기: 스테레오(L R L R…), 채운 프레임 수 반환 */
+    external fun readAudio(out: ShortArray): Int
+
     /** 세이브 파일 이름용 (게임코드_제목) */
     external fun gameId(): String
     /** loadRom 다음에 호출: 저장해 둔 세이브 넣기 */

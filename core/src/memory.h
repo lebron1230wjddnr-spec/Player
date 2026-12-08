@@ -8,6 +8,7 @@
 #include <functional>
 #include <vector>
 #include "card.h"
+#include "sound.h"
 #include "spi.h"
 #include "vram.h"
 
@@ -75,6 +76,7 @@ struct Memory {
     Card card;
     Spi spi;                      // ARM7: 터치·펌웨어·전원 관리
     Rtc rtc;                      // ARM7: 실시간 시계
+    Sound sound;                  // ARM7: 16채널 사운드
     void finishCardIfDone();      // 카드 전송이 끝났으면 IRQ
 
     // 화면·입력 공용 레지스터
