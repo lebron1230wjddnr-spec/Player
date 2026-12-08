@@ -8,6 +8,7 @@
 #include <functional>
 #include <vector>
 #include "card.h"
+#include "gpu3d.h"
 #include "sound.h"
 #include "spi.h"
 #include "vram.h"
@@ -21,6 +22,7 @@ enum Irq : uint32_t {
     IrqDma0 = 1u << 8,                                     // DMA n → 1u << (8+n)
     IrqIpcSync = 1u << 16, IrqIpcSendEmpty = 1u << 17, IrqIpcRecvNotEmpty = 1u << 18,
     IrqCardDone = 1u << 19,                                // 게임카드 전송 끝
+    IrqGxFifo = 1u << 21,                                  // 3D 명령 FIFO
 };
 
 struct Timer {
@@ -77,6 +79,7 @@ struct Memory {
     Spi spi;                      // ARM7: 터치·펌웨어·전원 관리
     Rtc rtc;                      // ARM7: 실시간 시계
     Sound sound;                  // ARM7: 16채널 사운드
+    Gpu3d gpu3d;                  // ARM9: 3D 엔진
     void finishCardIfDone();      // 카드 전송이 끝났으면 IRQ
 
     // 화면·입력 공용 레지스터

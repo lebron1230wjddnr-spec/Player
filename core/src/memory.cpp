@@ -98,7 +98,8 @@ void Memory::writeDmaCnt(bool arm9, int ch, uint32_t v, uint32_t mask) {
         d.curSrc = d.src;
         d.curDst = d.dst;
         unsigned mode = arm9 ? (d.cnt >> 27) & 7 : (d.cnt >> 28) & 3;
-        if (mode == 0 && startDma) startDma(arm9, ch);       // '즉시' 모드 → 바로 복사
+        // '즉시' 모드, 또는 3D 명령 FIFO 모드(ARM9 7: 우리 FIFO는 늘 비어 있어 바로 받을 수 있음) → 바로 복사
+        if ((mode == 0 || (arm9 && mode == 7)) && startDma) startDma(arm9, ch);
     }
 }
 
@@ -128,6 +129,7 @@ void Memory::updateSqrt() {
 uint32_t Memory::ioRead32(uint32_t a, bool arm9) {
     CpuIo& io = arm9 ? io9 : io7;
     if (!arm9 && a >= 0x04000400 && a < 0x04000500) return sound.readReg(a);   // 사운드 채널
+    if (arm9 && gpu3d.owns(a)) return gpu3d.read(a);                            // 3D 엔진
     switch (a) {
     case 0x04000000: return arm9 ? dispcntA : 0;
     case 0x04000004: return io.dispstat | (uint32_t(vcount) << 16);
@@ -204,6 +206,7 @@ uint32_t Memory::ioRead32(uint32_t a, bool arm9) {
 void Memory::ioWrite32(uint32_t a, uint32_t v, uint32_t mask, bool arm9) {
     CpuIo& io = arm9 ? io9 : io7;
     if (!arm9 && a >= 0x04000400 && a < 0x04000500) { sound.writeReg(a, v, mask); return; }
+    if (arm9 && gpu3d.owns(a)) { gpu3d.write(a, v, mask); return; }
     CpuIo& other = arm9 ? io7 : io9;
     switch (a) {
     case 0x04000000: if (arm9) dispcntA = merge(dispcntA, v, mask); return;

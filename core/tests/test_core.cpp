@@ -657,6 +657,93 @@ static void testSoundPcmAndPsg() {
     CHECK(emu.mem.sound.ch[1].adpcmIndex == 80);                   // 매번 +8
 }
 
+// 3D 명령 보내기 도우미 (명령별 주소에 직접 쓰기)
+static void gx(nds::Nds& emu, uint8_t cmd, std::initializer_list<uint32_t> params) {
+    uint32_t addr = 0x04000400 + cmd * 4u;
+    if (params.size() == 0) emu.bus9.write32(addr, 0);
+    for (uint32_t p : params) emu.bus9.write32(addr, p);
+}
+static uint32_t xy(int x, int y) { return uint32_t(uint16_t(x)) | (uint32_t(uint16_t(y)) << 16); }
+
+static void drawTriangle(nds::Nds& emu, uint16_t color, int z) {
+    gx(emu, 0x29, {(31u << 16) | 0xC0});                       // 불투명, 앞뒷면 모두
+    gx(emu, 0x40, {0});                                        // 삼각형 시작
+    gx(emu, 0x20, {color});
+    gx(emu, 0x23, {xy(-2048, -2048), uint32_t(uint16_t(z))});  // (-0.5, -0.5)
+    gx(emu, 0x23, {xy(2048, -2048), uint32_t(uint16_t(z))});   // ( 0.5, -0.5)
+    gx(emu, 0x23, {xy(0, 2048), uint32_t(uint16_t(z))});       // ( 0  ,  0.5)
+    gx(emu, 0x41, {});
+}
+
+static void test3dTriangle() {
+    std::printf("[테스트] 3D: 삼각형 그리기 → BG0으로 화면에 표시\n");
+    nds::Nds emu;
+    drawTriangle(emu, 0x001F, 0);
+    CHECK(emu.bus9.read32(0x04000604) == (1u | (3u << 16)));   // 다각형 1개
+    gx(emu, 0x50, {0});                                        // SWAP_BUFFERS
+    CHECK(emu.bus9.read32(0x04000600) & (1u << 27));           // VBlank 전까지 바쁨
+    emu.mem.gpu3d.vblank();
+    CHECK(emu.mem.gpu3d.alpha(128, 96) == 31);
+    CHECK(emu.mem.gpu3d.color(128, 96) == 0x001F);
+    CHECK(emu.mem.gpu3d.alpha(5, 5) == 0);                     // 삼각형 밖은 투명
+    emu.bus9.write32(0x04000000, 0x10000 | 0x100 | 8);         // 엔진A: BG0 = 3D
+    emu.bus9.write16(0x05000000, 0x7C00);
+    emu.gpu.renderLine(96);
+    CHECK(emu.topScreen()[96 * 256 + 128] == RED);
+    CHECK(emu.topScreen()[96 * 256 + 5] == BLUE);
+}
+
+static void test3dPackedAndDepth() {
+    std::printf("[테스트] 3D: 묶음 명령(FIFO), 깊이 비교\n");
+    nds::Nds emu;
+    // 묶음: [POLYGON_ATTR, BEGIN, COLOR, VTX_16] + 매개변수들
+    emu.bus9.write32(0x04000400, 0x29u | (0x40u << 8) | (0x20u << 16) | (0x23u << 24));
+    for (uint32_t v : {(31u << 16) | 0xC0u, 0u, 0x7C00u, xy(-2048, -2048), uint32_t(uint16_t(-2048))}) emu.bus9.write32(0x04000400, v);
+    emu.bus9.write32(0x04000400, 0x23u | (0x23u << 8));
+    for (uint32_t v : {xy(2048, -2048), uint32_t(uint16_t(-2048)), xy(0, 2048), uint32_t(uint16_t(-2048))}) emu.bus9.write32(0x04000400, v);
+    CHECK(emu.mem.gpu3d.polygonCount() == 1);
+    drawTriangle(emu, 0x001F, 0);                              // 빨강은 더 멀리(z=0) → 가려져야 함
+    gx(emu, 0x50, {0});
+    emu.mem.gpu3d.vblank();
+    CHECK(emu.mem.gpu3d.color(128, 96) == 0x7C00);             // 가까운 파랑이 보임
+}
+
+static void test3dTexture() {
+    std::printf("[테스트] 3D: 텍스처(직접색) 입히기\n");
+    nds::Nds emu;
+    emu.bus9.write8(0x04000240, 0x80);                         // 뱅크 A를 잠시 CPU 창구로
+    for (int i = 0; i < 64; ++i) emu.bus9.write16(0x06800000 + i * 2, 0x83E0);   // 8×8 초록, 보임
+    emu.bus9.write8(0x04000240, 0x83);                         // 뱅크 A → 텍스처 슬롯 0
+    emu.bus9.write32(0x04000060, 1);                           // 3D 텍스처 켜기
+    gx(emu, 0x2A, {7u << 26});                                 // 직접색, 8×8, 주소 0
+    gx(emu, 0x29, {(31u << 16) | 0xC0});
+    gx(emu, 0x40, {0});
+    gx(emu, 0x20, {0x7FFF});                                   // 흰색 × 텍스처 = 텍스처 색
+    gx(emu, 0x22, {xy(0, 0)});      gx(emu, 0x23, {xy(-2048, -2048), 0});
+    gx(emu, 0x22, {xy(128, 0)});    gx(emu, 0x23, {xy(2048, -2048), 0});
+    gx(emu, 0x22, {xy(64, 128)});   gx(emu, 0x23, {xy(0, 2048), 0});
+    gx(emu, 0x50, {0});
+    emu.mem.gpu3d.disp3dCnt = emu.mem.gpuReg16(0, 0x60);
+    emu.mem.gpu3d.vblank();
+    CHECK(emu.mem.gpu3d.color(128, 96) == 0x03E0);
+}
+
+static void test3dMatrices() {
+    std::printf("[테스트] 3D: 행렬 이동·스택, 위치 테스트\n");
+    nds::Nds emu;
+    gx(emu, 0x10, {2});                                        // 위치+방향 행렬
+    gx(emu, 0x15, {});                                         // 단위 행렬
+    gx(emu, 0x11, {});                                         // PUSH
+    CHECK(((emu.bus9.read32(0x04000600) >> 8) & 31) == 1);
+    gx(emu, 0x1C, {4096, 0, 0});                               // x로 1.0 이동
+    gx(emu, 0x71, {0, 0});                                     // POS_TEST (0,0,0)
+    CHECK(int32_t(emu.bus9.read32(0x04000620)) == 4096 && int32_t(emu.bus9.read32(0x0400062C)) == 4096);
+    gx(emu, 0x12, {1});                                        // POP 1
+    gx(emu, 0x71, {0, 0});
+    CHECK(int32_t(emu.bus9.read32(0x04000620)) == 0);
+    CHECK(((emu.bus9.read32(0x04000600) >> 8) & 31) == 0);
+}
+
 int main() {
     testFillScreenRed();
     testFlags();
@@ -685,6 +772,10 @@ int main() {
     testTouchAndFirmware();
     testRtc();
     testSoundPcmAndPsg();
+    test3dTriangle();
+    test3dPackedAndDepth();
+    test3dTexture();
+    test3dMatrices();
     std::printf(failures ? "\n실패 %d건\n" : "\n모든 테스트 통과\n", failures);
     return failures ? 1 : 0;
 }
