@@ -205,6 +205,125 @@ static void testHalfwordAndV5() {
     CHECK(emu.arm9.r[8] == 0x4000 && emu.arm9.r[9] == 0xFFFFFF00u);
 }
 
+static void testVBlankInterrupt() {
+    std::printf("[테스트] VBlank 인터럽트 + VBlankIntrWait(BIOS 대기 함수)\n");
+    std::vector<uint32_t> code = {
+        0xE3A01008, // MOV r1, #8              ; DISPSTAT: VBlank 인터럽트 켜기
+        0xE5801004, // STR r1, [r0, #4]
+        0xE3A01001, // MOV r1, #1
+        0xE5801210, // STR r1, [r0, #0x210]    ; IE = VBlank
+        0xE5801208, // STR r1, [r0, #0x208]    ; IME = 1
+        0xEF050000, // loop: SWI VBlankIntrWait
+        0xE2888001, // ADD r8, r8, #1          ; 프레임마다 +1
+        0xEAFFFFFC, // B loop
+        // 인터럽트 처리 함수 (0x02000020)
+        0xE3A00301, // MOV r0, #0x04000000
+        0xE3A01001, // MOV r1, #1
+        0xE5801214, // STR r1, [r0, #0x214]    ; IF: VBlank 처리 완료 표시
+        0xE3A02403, // MOV r2, #0x03000000
+        0xE3822C3F, // ORR r2, r2, #0x3F00
+        0xE38220F8, // ORR r2, r2, #0xF8       ; r2 = 0x03003FF8 (BIOS 확인용 칸)
+        0xE5923000, // LDR r3, [r2]
+        0xE3833001, // ORR r3, r3, #1
+        0xE5823000, // STR r3, [r2]
+        0xE2899001, // ADD r9, r9, #1          ; 인터럽트 횟수
+        0xE12FFF1E, // BX lr
+    };
+    nds::Nds emu;
+    std::string err;
+    CHECK(emu.loadRom(makeRom(code), err));
+    emu.arm9.r[0] = 0x04000000;
+    emu.bus9.write32(0x03003FFC, 0x02000020);       // 게임이 하듯 인터럽트 함수 주소 등록
+    for (int f = 0; f < 3; ++f) emu.runFrame();
+    std::printf("  상태: %s / 인터럽트 %u회, 대기 종료 %u회\n", emu.status().c_str(), emu.arm9.r[9], emu.arm9.r[8]);
+    CHECK(!emu.arm9.halted);
+    CHECK(emu.arm9.r[9] == 3);
+    CHECK(emu.arm9.r[8] >= 2 && emu.arm9.r[8] <= 3);
+    CHECK((emu.arm9.cpsr & 0x1F) == nds::Arm::ModeSys);   // 인터럽트 모드에서 잘 돌아옴
+}
+
+static void testModeBanking() {
+    std::printf("[테스트] CPU 모드 전환 시 스택 포인터 분리\n");
+    std::vector<uint32_t> code = {
+        0xE10F0000, // MRS r0, CPSR
+        0xE3C0101F, // BIC r1, r0, #0x1F
+        0xE3811012, // ORR r1, r1, #0x12      ; IRQ 모드
+        0xE121F001, // MSR CPSR_c, r1
+        0xE1A0200D, // MOV r2, sp             ; IRQ 모드의 스택
+        0xE121F000, // MSR CPSR_c, r0         ; 원래 모드로
+        0xE1A0300D, // MOV r3, sp
+        0xEAFFFFFE, // B .
+    };
+    nds::Nds emu;
+    std::string err;
+    CHECK(emu.loadRom(makeRom(code), err));
+    emu.arm9.run(8);
+    CHECK(emu.arm9.r[2] == 0x03003F80u);
+    CHECK(emu.arm9.r[3] == 0x03002F7Cu);
+}
+
+static void testTimers() {
+    std::printf("[테스트] 타이머 넘침 인터럽트와 연쇄 타이머\n");
+    nds::Nds emu;
+    emu.bus9.write32(0x04000100, 0xFFF0 | (0xC0u << 16));   // 타이머0: 시작값 0xFFF0, IRQ, 켜기
+    emu.bus9.write32(0x04000104, 0x0000 | (0x84u << 16));   // 타이머1: 타이머0 넘칠 때마다 +1
+    emu.mem.tickTimers(0x10 * 3);                             // 16사이클마다 넘침 → 3번
+    CHECK(emu.mem.io9.irqFlags & nds::IrqTimer0);
+    CHECK(emu.bus9.read16(0x04000104) == 3);
+    emu.bus9.write32(0x04000214, nds::IrqTimer0);            // IF에 1 쓰기 = 지우기
+    CHECK(!(emu.mem.io9.irqFlags & nds::IrqTimer0));
+    CHECK(emu.mem.io7.timers[0].counter == 0);               // ARM7 타이머는 별개
+}
+
+static void testIpc() {
+    std::printf("[테스트] ARM9 ↔ ARM7 통신 (IPCSYNC, FIFO)\n");
+    nds::Nds emu;
+    emu.bus9.write16(0x04000180, 0x0500);                    // ARM9 출력 = 5
+    CHECK((emu.bus7.read16(0x04000180) & 0xF) == 5);         // ARM7 입력 = 5
+    emu.bus9.write16(0x04000184, 0x8000);                    // FIFO 사용
+    emu.bus7.write16(0x04000184, 0x8400);                    // ARM7: 받을 것 생기면 IRQ
+    CHECK(emu.bus7.read16(0x04000184) & 0x100);              // 아직 비어 있음
+    emu.bus9.write32(0x04000188, 0x12345678);
+    emu.bus9.write32(0x04000188, 0xCAFEBABE);
+    CHECK(emu.mem.io7.irqFlags & nds::IrqIpcRecvNotEmpty);
+    CHECK(emu.bus7.read32(0x04100000) == 0x12345678u);
+    CHECK(emu.bus7.read32(0x04100000) == 0xCAFEBABEu);
+    CHECK(emu.bus7.read16(0x04000184) & 0x100);
+}
+
+static void testDividerAndTcm() {
+    std::printf("[테스트] 하드웨어 나눗셈/제곱근, ARM9 고속 메모리(DTCM)\n");
+    nds::Nds emu;
+    std::string err;
+    CHECK(emu.loadRom(makeRom({0xEAFFFFFE}), err));
+    emu.bus9.write16(0x04000280, 0);                         // 32/32 모드
+    emu.bus9.write32(0x04000290, uint32_t(-100));
+    emu.bus9.write32(0x04000298, 7);
+    CHECK(int32_t(emu.bus9.read32(0x040002A0)) == -14);
+    CHECK(int32_t(emu.bus9.read32(0x040002A8)) == -2);
+    emu.bus9.write32(0x040002B8, 1000000);
+    CHECK(emu.bus9.read32(0x040002B4) == 1000);
+    emu.bus9.write32(0x03000000, 0xABCD1234);                // ARM9에게는 DTCM
+    CHECK(emu.bus9.read32(0x03000000) == 0xABCD1234u);
+    CHECK(emu.bus7.read32(0x03000000) == 0);                 // ARM7은 공유 WRAM을 봄 → 다른 메모리
+}
+
+static void testLz77() {
+    std::printf("[테스트] BIOS LZ77 압축 풀기\n");
+    nds::Nds emu;
+    std::string err;
+    CHECK(emu.loadRom(makeRom({0xEF110000 /* SWI LZ77UnCompWram */, 0xEAFFFFFE}), err));
+    const uint8_t packed[] = {0x10, 8, 0, 0, 0x20, 'A', 'B', 0x30, 0x01};  // "AB" + (2칸 전부터 6글자 복사)
+    for (unsigned i = 0; i < sizeof packed; ++i) emu.bus9.write8(0x02100000 + i, packed[i]);
+    emu.arm9.r[0] = 0x02100000;
+    emu.arm9.r[1] = 0x02200000;
+    emu.arm9.run(2);
+    char out[9] = {};
+    for (int i = 0; i < 8; ++i) out[i] = char(emu.bus9.read8(0x02200000 + i));
+    std::printf("  결과: %s\n", out);
+    CHECK(std::strcmp(out, "ABABABAB") == 0);
+}
+
 int main() {
     testFillScreenRed();
     testFlags();
@@ -214,6 +333,12 @@ int main() {
     testThumb();
     testThumbAlu();
     testHalfwordAndV5();
+    testVBlankInterrupt();
+    testModeBanking();
+    testTimers();
+    testIpc();
+    testDividerAndTcm();
+    testLz77();
     std::printf(failures ? "\n실패 %d건\n" : "\n모든 테스트 통과\n", failures);
     return failures ? 1 : 0;
 }

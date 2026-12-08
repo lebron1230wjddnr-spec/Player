@@ -33,7 +33,7 @@ public:
 
     Memory mem;
     CpuBus bus9{mem, true}, bus7{mem, false};
-    Arm arm9{bus9, true}, arm7{bus7, false};
+    Arm arm9{bus9, mem, true}, arm7{bus7, mem, false};
     Gpu gpu{mem};
 
 private:
@@ -43,6 +43,8 @@ private:
     int touchX = 0, touchY = 0;
     bool touchDown = false;
     void directBoot();
+    void runCpus(int arm7Cycles);                 // 두 CPU를 잘게 번갈아 실행
+    void scanlineEvent(CpuIo& io, int line, bool hblank);
 };
 
 } // namespace nds
