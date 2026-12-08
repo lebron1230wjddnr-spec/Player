@@ -15,6 +15,7 @@ void Nds::wireCallbacks() {
     mem.cardStarted = [this] { runCardDma(); };
     mem.card.rom = &romData;
     mem.sound.bus = &bus7;
+    mem.gpu3d.vram = &mem.vram;
 }
 
 bool Nds::loadRom(std::vector<uint8_t> data, std::string& err) {
@@ -143,8 +144,11 @@ void Nds::runFrame() {
         // ① 줄 시작: 줄 번호 갱신, VBlank/VCount 신호
         mem.vcount = uint16_t(line);
         scanlineEvent(mem.io9, line, false);
+        if (mem.gpu3d.fifoIrqWanted()) mem.io9.request(IrqGxFifo);
         scanlineEvent(mem.io7, line, false);
         if (line == kVisibleLines) {
+            mem.gpu3d.disp3dCnt = mem.gpuReg16(0, 0x60);
+            mem.gpu3d.vblank();                         // 3D: 교체 요청이 있었으면 장면을 그림 → 다음 프레임에 표시
             triggerDma(true, 1);                        // VBlank 시작 DMA (ARM9, ARM7 모두 모드 1)
             triggerDma(false, 1);
         }

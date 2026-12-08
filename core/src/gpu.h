@@ -37,6 +37,8 @@ private:
     struct ObjPixel { uint16_t color; uint8_t prio; uint8_t kind; uint8_t alpha; }; // kind: 0=없음 1=일반 2=반투명 3=비트맵
     ObjPixel objLine[kWidth];
     bool objWindow[kWidth];
+    uint8_t bg0Alpha3d[kWidth];                       // BG0이 3D일 때 픽셀 투명도 (0~31)
+    bool bg0Is3d = false;
 
     int32_t affX[2][2] = {}, affY[2][2] = {};          // [엔진][BG2/BG3] 확대/회전 기준점 (줄마다 이동)
 
@@ -57,6 +59,7 @@ private:
 
     void renderEngine(const Engine& e, int line, uint32_t* out);
     void drawTextBg(const Engine& e, int bg, int line);
+    void draw3d(const Engine& e, int line);
     void drawAffineBg(const Engine& e, int bg, bool extended);
     void drawSprites(const Engine& e, int line);
     void compose(const Engine& e, int line, uint32_t* out);

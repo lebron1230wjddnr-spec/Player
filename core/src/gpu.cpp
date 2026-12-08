@@ -55,10 +55,11 @@ void Gpu::renderEngine(const Engine& e, int line, uint32_t* out) {
 
     // ① 층별로 그리기
     for (int bg = 0; bg < 4; ++bg) std::fill(bgLine[bg], bgLine[bg] + kWidth, 0u);
+    bg0Is3d = false;
     unsigned bgMode = e.dispcnt & 7;
     for (int bg = 0; bg < 4; ++bg) {
         if (!(e.dispcnt & (0x100u << bg))) continue;                  // 이 BG가 꺼져 있음
-        if (bg == 0 && e.id == 0 && (e.dispcnt & 8)) continue;        // BG0 = 3D 화면 → TODO: 3D 엔진
+        if (bg == 0 && e.id == 0 && (e.dispcnt & 8)) { draw3d(e, line); continue; }   // BG0 = 3D 화면
         if (bg < 2) { drawTextBg(e, bg, line); continue; }
         // BG2/BG3 종류는 BG 모드에 따라 결정 (text / 확대회전 / 확장)
         static const char kind[8][2] = {   // [모드][BG2, BG3]  t=텍스트 a=확대회전 e=확장 -=없음
@@ -116,6 +117,21 @@ void Gpu::drawTextBg(const Engine& e, int bg, int line) {
         bgLine[bg][x] = kOpaque | color;
     }
     // TODO: 모자이크(BGCNT bit6)
+}
+
+// ─────────────── 3D 화면을 BG0 자리에 (가로 스크롤만 적용) ───────────────
+void Gpu::draw3d(const Engine& e, int line) {
+    bg0Is3d = true;
+    uint32_t hofs = reg(e, 0x10) & 0x1FF;
+    for (int x = 0; x < kWidth; ++x) {
+        uint32_t sx = (uint32_t(x) + hofs) & 0x1FF;
+        bg0Alpha3d[x] = 0;
+        if (sx >= 256) continue;
+        uint8_t a = mem.gpu3d.alpha(int(sx), line);
+        if (!a) continue;
+        bg0Alpha3d[x] = a;
+        bgLine[0][x] = kOpaque | mem.gpu3d.color(int(sx), line);
+    }
 }
 
 // ─────────────── 확대/회전 BG, 확장 BG(16비트 맵 / 256색 비트맵 / 직접색 비트맵) ───────────────
@@ -339,7 +355,11 @@ void Gpu::compose(const Engine& e, int line, uint32_t* out) {
         uint16_t c = color[0];
         bool secondIsTarget = bldcnt & (0x100u << layer[1]);
         bool topIsTarget = bldcnt & (1u << layer[0]);
-        if (layer[0] == 4 && objLine[x].kind >= 2 && secondIsTarget) {
+        if (layer[0] == 0 && bg0Is3d && bg0Alpha3d[x] < 31 && secondIsTarget) {
+            // 3D 화면의 반투명 픽셀은 아래 층과 자기 투명도로 섞임
+            int a = (bg0Alpha3d[x] + 1) / 2;
+            c = blendAlpha(c, color[1], a, 16 - a);
+        } else if (layer[0] == 4 && objLine[x].kind >= 2 && secondIsTarget) {
             // 반투명/비트맵 스프라이트는 창 설정과 상관없이 항상 섞임
             if (objLine[x].kind == 3) { int a = objLine[x].alpha + 1; c = blendAlpha(c, color[1], a, 16 - a); }
             else c = blendAlpha(c, color[1], eva, evb);
