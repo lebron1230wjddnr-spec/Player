@@ -69,6 +69,11 @@ struct Memory {
 
     // 화면·입력 공용 레지스터
     uint32_t dispcntA = 0, dispcntB = 0;
+    // 2D 엔진 레지스터 원본 (엔진A: 0x04000000~, 엔진B: 0x04001000~ 의 0x08~0x6F 구간)
+    // BG 설정, 스크롤, 확대/회전 값, 창, 블렌딩, 마스터 밝기
+    uint8_t gpuRegs[2][0x70] = {};
+    bool affineDirty[2][2] = {};  // BG2/BG3 기준점이 새로 쓰였음 → 그래픽 엔진이 다시 읽어야 함
+    uint16_t gpuReg16(int engine, uint32_t off) const { return uint16_t(gpuRegs[engine][off] | (gpuRegs[engine][off + 1] << 8)); }
     uint16_t vcount = 0;
     uint16_t keyinput = 0x03FF;   // 0=눌림, 1=안눌림 (Active Low)
     uint16_t extkeyin = 0x007F;   // ARM7 전용: X, Y, 펜 눌림, 힌지

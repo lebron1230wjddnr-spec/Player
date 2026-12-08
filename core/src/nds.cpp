@@ -124,16 +124,18 @@ void Nds::runFrame() {
         scanlineEvent(mem.io9, line, false);
         scanlineEvent(mem.io7, line, false);
         if (line == kVisibleLines) {
-            gpu.renderFrame();                          // 보이는 줄이 끝나면 화면 완성
             triggerDma(true, 1);                        // VBlank 시작 DMA (ARM9, ARM7 모두 모드 1)
             triggerDma(false, 1);
         }
         // ② 화면 그리는 구간 실행
         runCpus(kHDrawCycles);
         // ③ 줄 끝의 짧은 휴식(HBlank) 신호 → 나머지 실행
+        if (line < kVisibleLines) {
+            gpu.renderLine(line);                       // 이 줄을 그림 (HBlank 직전 = 레지스터가 확정된 시점)
+            triggerDma(true, 2);                        // HBlank DMA (ARM9 전용, 다음 줄 효과 준비용)
+        }
         scanlineEvent(mem.io9, line, true);
         scanlineEvent(mem.io7, line, true);
-        if (line < kVisibleLines) triggerDma(true, 2);  // HBlank DMA (ARM9 전용, 화면 줄마다 효과용)
         runCpus(kArm7PerLine - kHDrawCycles);
         // TODO: 화면 시작 DMA(모드 3), 메인 메모리 표시 DMA(모드 4), 게임카드 DMA(모드 5)
     }
