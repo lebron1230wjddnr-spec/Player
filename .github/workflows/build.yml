@@ -1,0 +1,36 @@
+# 자동 빌드: PR과 main에 올릴 때마다
+#  1) C++ 코어 테스트 (PC용 빌드)
+#  2) 안드로이드 APK 빌드 → 'Artifacts'에서 내려받아 폰에 설치 가능
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 코어 빌드
+        run: cmake -S core -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-Wall -Wextra -Werror" && cmake --build build -j
+      - name: 코어 테스트
+        run: ./build/core_tests
+
+  android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: APK 빌드 (디버그)
+        working-directory: android
+        run: ./gradlew assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nds-emu-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
