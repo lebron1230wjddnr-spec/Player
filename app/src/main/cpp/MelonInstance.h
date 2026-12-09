@@ -79,6 +79,7 @@ private:
     void setBatteryLevels();
     void setDateTime();
     void saveRewindState(RewindSaveState* rewindSaveState);
+    bool shouldDirectBoot();
 
 private:
     int instanceId;

@@ -1,0 +1,2 @@
+# melonds-ko: keep patch files byte-exact so git apply works on every OS
+*.patch -text

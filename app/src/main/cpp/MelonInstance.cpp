@@ -256,7 +256,7 @@ void MelonInstance::start()
         auto dsi = (DSi*) nds;
         DSiSupport::SetupDSiDirectBoot(dsi);
     }
-    else if (!currentConfiguration->showBootScreen || nds->NeedsDirectBoot())
+    else if (shouldDirectBoot())
     {
         // This seems to be unused, but it's required
         std::string romName;
@@ -265,6 +265,16 @@ void MelonInstance::start()
     nds->Start();
 
     screenshotRenderer->init();
+}
+
+bool MelonInstance::shouldDirectBoot()
+{
+    if (!currentConfiguration->showBootScreen || nds->NeedsDirectBoot())
+        return true;
+
+    // melonds-ko: homebrew has no encrypted secure area, so always skip the firmware for it
+    auto cart = nds->NDSCartSlot.GetCart();
+    return cart != nullptr && cart->GetHeader().IsHomebrew();
 }
 
 void MelonInstance::reset()
@@ -276,7 +286,7 @@ void MelonInstance::reset()
     // If there is a cart inserted, check if direct boot is required
     if (nds->GetNDSCart())
     {
-        if (!currentConfiguration->showBootScreen || nds->NeedsDirectBoot())
+        if (shouldDirectBoot())
         {
             // This seems to be unused, but it's required
             std::string romName;

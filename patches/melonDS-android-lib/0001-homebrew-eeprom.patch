@@ -1,0 +1,224 @@
+diff --git a/src/NDSCart.cpp b/src/NDSCart.cpp
+index bfc07f93..d99b33c3 100644
+--- a/src/NDSCart.cpp
++++ b/src/NDSCart.cpp
+@@ -1329,24 +1329,143 @@ void CartSD::ReadROM_B7(u32 addr, u32 len, u8* data, u32 offset) const
+     memcpy(data+offset, ROM.get()+addr, len);
+ }
+ 
+-CartHomebrew::CartHomebrew(const u8* rom, u32 len, u32 chipid, ROMListEntry romparams, void* userdata, std::optional<FATStorage>&& sdcard) :
++CartHomebrew::CartHomebrew(const u8* rom, u32 len, u32 chipid, ROMListEntry romparams, void* userdata, std::optional<FATStorage>&& sdcard, std::unique_ptr<u8[]>&& sram, u32 sramlen) :
+     CartSD(rom, len, chipid, romparams, userdata, std::move(sdcard))
+-{}
++{
++    InitEEPROM(std::move(sram), sramlen);
++}
+ 
+-CartHomebrew::CartHomebrew(std::unique_ptr<u8[]>&& rom, u32 len, u32 chipid, ROMListEntry romparams, void* userdata, std::optional<FATStorage>&& sdcard) :
++CartHomebrew::CartHomebrew(std::unique_ptr<u8[]>&& rom, u32 len, u32 chipid, ROMListEntry romparams, void* userdata, std::optional<FATStorage>&& sdcard, std::unique_ptr<u8[]>&& sram, u32 sramlen) :
+     CartSD(std::move(rom), len, chipid, romparams, userdata, std::move(sdcard))
+-{}
++{
++    InitEEPROM(std::move(sram), sramlen);
++}
+ 
+ CartHomebrew::~CartHomebrew() = default;
+ 
++void CartHomebrew::InitEEPROM(std::unique_ptr<u8[]>&& sram, u32 sramlen)
++{
++    // A blank EEPROM reads as 0xFF. Copy in whatever save data the frontend gave us.
++    EEPROM = std::make_unique<u8[]>(EEPROMLength);
++    memset(EEPROM.get(), 0xFF, EEPROMLength);
++
++    if (sram && sramlen)
++        memcpy(EEPROM.get(), sram.get(), std::min(sramlen, EEPROMLength));
++}
++
+ void CartHomebrew::Reset()
+ {
+     CartSD::Reset();
+ 
++    EEPROMCmd = 0;
++    EEPROMAddr = 0;
++    EEPROMFirstAddr = 0;
++    EEPROMStatus = 0;
++
+     if (SD)
+         ApplyDLDIPatch(melonDLDI, sizeof(melonDLDI), SD->IsReadOnly());
+ }
+ 
++void CartHomebrew::DoSavestate(Savestate* file)
++{
++    CartSD::DoSavestate(file);
++
++    // Savestates made before the EEPROM existed have no such section: keep the current EEPROM.
++    if (!file->Saving && !file->HasSection("NDHB"))
++        return;
++
++    file->Section("NDHB");
++
++    file->VarArray(EEPROM.get(), EEPROMLength);
++    file->Var8(&EEPROMCmd);
++    file->Var32(&EEPROMAddr);
++    file->Var32(&EEPROMFirstAddr);
++    file->Var8(&EEPROMStatus);
++
++    if (!file->Saving)
++        Platform::WriteNDSSave(EEPROM.get(), EEPROMLength, 0, EEPROMLength, UserData);
++}
++
++void CartHomebrew::SetSaveMemory(const u8* savedata, u32 savelen)
++{
++    u32 len = std::min(savelen, EEPROMLength);
++    memcpy(EEPROM.get(), savedata, len);
++    Platform::WriteNDSSave(savedata, len, 0, len, UserData);
++}
++
++// Same behaviour as CartRetail's regular EEPROM (2 address bytes), sized 8KB.
++u8 CartHomebrew::SPIWrite(u8 val, u32 pos, bool last)
++{
++    if (pos == 0)
++    {
++        switch (val)
++        {
++        case 0x04: // write disable
++            EEPROMStatus &= ~(1<<1);
++            return 0;
++        case 0x06: // write enable
++            EEPROMStatus |= (1<<1);
++            return 0;
++
++        default:
++            EEPROMCmd = val;
++            EEPROMAddr = 0;
++        }
++
++        return 0xFF;
++    }
++
++    switch (EEPROMCmd)
++    {
++    case 0x01: // write status register
++        if (pos == 1)
++            EEPROMStatus = (EEPROMStatus & 0x01) | (val & 0x0C);
++        return 0;
++
++    case 0x05: // read status register
++        return EEPROMStatus;
++
++    case 0x02: // write
++        if (pos <= 2)
++        {
++            EEPROMAddr <<= 8;
++            EEPROMAddr |= val;
++            EEPROMFirstAddr = EEPROMAddr;
++        }
++        else
++        {
++            if (EEPROMStatus & (1<<1))
++                EEPROM[EEPROMAddr & (EEPROMLength-1)] = val;
++            EEPROMAddr++;
++        }
++        if (last)
++        {
++            EEPROMStatus &= ~(1<<1);
++            Platform::WriteNDSSave(EEPROM.get(), EEPROMLength,
++                                   EEPROMFirstAddr & (EEPROMLength-1), EEPROMAddr-EEPROMFirstAddr,
++                                   UserData);
++        }
++        return 0;
++
++    case 0x03: // read
++        if (pos <= 2)
++        {
++            EEPROMAddr <<= 8;
++            EEPROMAddr |= val;
++            return 0;
++        }
++        else
++        {
++            u8 ret = EEPROM[EEPROMAddr & (EEPROMLength-1)];
++            EEPROMAddr++;
++            return ret;
++        }
++
++    default: // includes 0x9F, read JEDEC ID
++        return 0xFF;
++    }
++}
++
+ void CartHomebrew::SetupDirectBoot(const std::string& romname, NDS& nds)
+ {
+     CartCommon::SetupDirectBoot(romname, nds);
+@@ -1684,7 +1803,7 @@ std::unique_ptr<CartCommon> ParseROM(std::unique_ptr<u8[]>&& romdata, u32 romlen
+     if (homebrew)
+     {
+         std::optional<FATStorage> sdcard = args && args->SDCard ? std::make_optional<FATStorage>(std::move(*args->SDCard)) : std::nullopt;
+-        cart = std::make_unique<CartHomebrew>(std::move(cartrom), cartromsize, cartid, romparams, userdata, std::move(sdcard));
++        cart = std::make_unique<CartHomebrew>(std::move(cartrom), cartromsize, cartid, romparams, userdata, std::move(sdcard), std::move(sram), sramlen);
+     }
+     else if (gametitle[0] == 0 && !strncmp("SD/TF-NDS", gametitle + 1, 9) && gamecode == 0x414D5341)
+     {
+diff --git a/src/NDSCart.h b/src/NDSCart.h
+index 7e53e62e..33f9604f 100644
+--- a/src/NDSCart.h
++++ b/src/NDSCart.h
+@@ -288,19 +288,41 @@ protected:
+     std::optional<FATStorage> SD {};
+ };
+ 
+-// CartHomebrew -- homebrew 'cart' (no SRAM, DLDI)
++// CartHomebrew -- homebrew 'cart' (DLDI, 8KB SPI EEPROM)
++// melonds-ko: some homebrew (e.g. the Undertale DS port) saves to the cart's
++// SPI EEPROM when it runs in DS mode, and stops with an error if no chip answers.
+ class CartHomebrew : public CartSD
+ {
+ public:
+-    CartHomebrew(const u8* rom, u32 len, u32 chipid, ROMListEntry romparams, void* userdata, std::optional<FATStorage>&& sdcard = std::nullopt);
+-    CartHomebrew(std::unique_ptr<u8[]>&& rom, u32 len, u32 chipid, ROMListEntry romparams, void* userdata, std::optional<FATStorage>&& sdcard = std::nullopt);
++    static constexpr u32 EEPROMLength = 8192;
++
++    CartHomebrew(const u8* rom, u32 len, u32 chipid, ROMListEntry romparams, void* userdata, std::optional<FATStorage>&& sdcard = std::nullopt, std::unique_ptr<u8[]>&& sram = nullptr, u32 sramlen = 0);
++    CartHomebrew(std::unique_ptr<u8[]>&& rom, u32 len, u32 chipid, ROMListEntry romparams, void* userdata, std::optional<FATStorage>&& sdcard = std::nullopt, std::unique_ptr<u8[]>&& sram = nullptr, u32 sramlen = 0);
+     ~CartHomebrew() override;
+ 
+     void Reset() override;
+     void SetupDirectBoot(const std::string& romname, NDS& nds) override;
+ 
++    void DoSavestate(Savestate* file) override;
++
+     int ROMCommandStart(NDS& nds, NDSCart::NDSCartSlot& cartslot, const u8* cmd, u8* data, u32 len) override;
+     void ROMCommandFinish(const u8* cmd, u8* data, u32 len) override;
++
++    u8 SPIWrite(u8 val, u32 pos, bool last) override;
++
++    u8* GetSaveMemory() override { return EEPROM.get(); }
++    const u8* GetSaveMemory() const override { return EEPROM.get(); }
++    u32 GetSaveMemoryLength() const override { return EEPROMLength; }
++    void SetSaveMemory(const u8* savedata, u32 savelen) override;
++
++private:
++    void InitEEPROM(std::unique_ptr<u8[]>&& sram, u32 sramlen);
++
++    std::unique_ptr<u8[]> EEPROM = nullptr;
++    u8 EEPROMCmd = 0;
++    u32 EEPROMAddr = 0;
++    u32 EEPROMFirstAddr = 0;
++    u8 EEPROMStatus = 0;
+ };
+ 
+ // CartR4 -- unlicensed R4 'cart' (NDSCartR4.cpp)
+diff --git a/src/Savestate.h b/src/Savestate.h
+index f046e43c..abadf2ef 100644
+--- a/src/Savestate.h
++++ b/src/Savestate.h
+@@ -53,6 +53,9 @@ public:
+ 
+     void Section(const char* magic);
+ 
++    // melonds-ko: lets a component skip a section that older savestates don't have
++    [[nodiscard]] bool HasSection(const char* magic) const { return FindSection(magic) != NO_SECTION; }
++
+     void Var8(u8* var)
+     {
+         VarArray(var, sizeof(*var));

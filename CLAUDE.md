@@ -17,7 +17,12 @@ Claude Code가 이 저장소에서 작업할 때 읽는 문서예요.
 ```
 git clone -b melonds --recurse-submodules https://github.com/lebron1230wjddnr-spec/Player.git melonds-ko
 ```
-서브모듈 4개를 함께 받아요: melonDS-android-lib, oboe, faad2, enet. 서브모듈 안의 코드는 고치지 않았어요.
+서브모듈 4개를 함께 받아요: melonDS-android-lib, oboe, faad2, enet.
+- 서브모듈은 원본 커밋을 그대로 가리켜요.
+- melonDS 코어(melonDS-android-lib)를 고친 내용은 `patches/melonDS-android-lib/*.patch`에 있어요.
+  - 빌드할 때 `app/CMakeLists.txt`가 `git apply`로 자동 적용해요. 이미 적용돼 있으면 건너뛰어요.
+  - 그래서 로컬 서브모듈은 "수정됨"으로 보이는 게 정상이에요. 서브모듈 쪽에서 커밋하지 마세요.
+  - 코어를 더 고칠 때는 서브모듈에서 고친 뒤 `git -C melonDS-android-lib diff > patches/melonDS-android-lib/0001-homebrew-eeprom.patch`처럼 패치를 다시 만들어요. 새 주제라면 `0002-...patch`로 새 파일을 만들어요.
 
 ## 빌드
 - **Android Studio**
@@ -93,6 +98,20 @@ git clone -b melonds --recurse-submodules https://github.com/lebron1230wjddnr-sp
      - 둘 다 바뀌었으면 더 최근 것을 쓰고, 진 쪽은 .bak으로 보관해요.
    - ROM 목록 화면의 `onResume`에서 자동 동기화가 돌아요. 세이브와 상태 저장만 맞추고, 1분에 한 번까지만 돌아요.
    - 사용자는 Google Cloud 콘솔에 Android OAuth 클라이언트를 등록해야 해요. 설정 방법은 `docs/구글계정-연결-설정방법.md`에 있어요.
+8. **홈브루 세이브 칩 (언더테일 DS 한국어판)**
+   - 문제: 언더테일 DS(`Undertale_DS_KO.nds`, 홈브루, 게임 코드 `####`)가 부팅 직후 "Error accessing savefile."로 멈춰요.
+     - 이 게임은 DSi 모드면 `sd:/Undertale.sav` 파일에 저장하고, DS 모드면 게임카드의 8KB EEPROM 세이브 칩(SPI)에 저장해요.
+     - 이 앱은 DSi 모드를 뺐으니 DS 모드로 돌고, 세이브 칩을 찾아요.
+     - 그런데 원본 melonDS는 홈브루 카트(`CartHomebrew`)에 세이브 칩을 달지 않아요. 칩 응답이 0xFF(칩 없음)로 나와서 게임이 예외를 던져요.
+     - ROM 역어셈블로 확인한 위치: 세이브 초기화 `0x02003944`, 칩 상태 검사 `0x02003a48`, 오류 처리 `0x02003b20`.
+   - 고친 내용 (`patches/melonDS-android-lib/0001-homebrew-eeprom.patch`)
+     - `CartHomebrew`에 8KB EEPROM을 넣었어요. `CartRetail`의 일반 EEPROM 동작(주소 2바이트)과 같아요.
+     - 세이브는 다른 게임처럼 `<ROM이름>.sav`로 저장돼요. 그래서 구글 동기화와 세이브 옮기기도 그대로 써요.
+     - 상태 저장에 `NDHB` 섹션을 추가했어요. 이 섹션이 없는 예전 상태 저장도 불러올 수 있어요(`Savestate::HasSection` 추가).
+   - 앱 쪽 (`MelonInstance::shouldDirectBoot`)
+     - 홈브루는 "부팅 화면 보기"를 켜도 항상 펌웨어를 건너뛰고 바로 시작해요.
+     - 이유: 홈브루는 암호화된 보안 영역이 없어서 실제 펌웨어로 부팅하면 실패할 수 있어요 [추측].
+   - 게임 데이터(`nitro:/`)는 따로 손대지 않았어요. 이 ROM의 NitroFS(BlocksDS 계열)는 argv가 없으면 카드 읽기 명령(0xB7)으로 읽고, melonDS가 이 명령을 지원해요.
 
 ## 실기기에서 확인 안 된 것 (전부)
 지금까지는 CI 빌드만 통과했고, 실제 폰이나 태블릿에서는 한 번도 시험하지 못했어요. 사용자 폰에서 확인해야 할 것은 아래와 같아요. 시험용 게임은 포켓몬 화이트2(512MB)예요.
@@ -108,6 +127,9 @@ git clone -b melonds --recurse-submodules https://github.com/lebron1230wjddnr-sp
   - 512MB ROM을 나눠서 올리는 기능
   - 새 기기에서 복원
   - .bak 보관
+- 언더테일 DS 한국어판
+  - 부팅되는지, 세이브하고 껐다 켰을 때 이어서 되는지
+  - PC에서는 수정한 `NDSCart.cpp`가 MSVC로 컴파일되는 것까지만 확인했어요(게임 실행은 못 했어요).
 
 ## 남은 할 일 / 아이디어
 - 사용자 실기기 테스트 결과를 반영해서 버그 고치기
