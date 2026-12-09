@@ -97,6 +97,7 @@ class CloudSyncActivity : AppCompatActivity() {
             addView(folder)
             addView(button("ROM 받을 폴더 고르기 / 바꾸기") { folderLauncher.launch(null) })
             addView(button("지금 동기화") { syncNow() })
+            addView(button("클라우드 세이브 골라서 받기 (되돌리기)") { pickCloudSave() })
             addView(status)
             addView(button("연결 끊기 (이 기기에서만)") { disconnect() })
         }
@@ -194,6 +195,49 @@ class CloudSyncActivity : AppCompatActivity() {
             setStatus(result)
             refresh()
         }
+    }
+
+    private fun newSync() = CloudSync(applicationContext, romsRepository, settingsRepository, saveStatesRepository, uriHandler)
+
+    /** 클라우드에 있는 세이브/상태 저장(예전 것 .bak 포함)을 보여 주고, 고른 것을 이 기기로 받음 */
+    private fun pickCloudSave() {
+        if (!prefs.getBoolean(CloudSync.KEY_LINKED, false)) return setStatus("먼저 [구글 계정 연결]을 눌러 주세요")
+        if (job?.isActive == true) return
+        setStatus("클라우드 세이브 목록 확인 중…")
+        job = lifecycleScope.launch {
+            val files = withContext(Dispatchers.IO) {
+                try { newSync().cloudSaves() } catch (e: Exception) { setStatus("목록을 못 받았어요: ${e.message ?: e.javaClass.simpleName}"); null }
+            } ?: return@launch
+            if (files.isEmpty()) return@launch setStatus("클라우드에 올라간 세이브가 아직 없어요.\n진행이 있는 기기에서 [구글 계정 연결] → [지금 동기화]를 먼저 해 주세요")
+            setStatus("")
+            val fmt = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+            val labels = files.map { f ->
+                val kind = if (f.name.startsWith("sav/")) "세이브" else "상태 저장 " + f.name.removeSuffix(".bak").substringAfterLast(".ml")
+                val old = if (f.name.endsWith(".bak")) " · 예전 것(밀려난 쪽)" else ""
+                "${f.name.substringAfter('/').removeSuffix(".bak")}\n$kind$old · ${fmt.format(Date(f.modifiedTime))} · ${f.size / 1024}KB"
+            }.toTypedArray()
+            AlertDialog.Builder(this@CloudSyncActivity)
+                .setTitle("받을 세이브 고르기")
+                .setItems(labels) { _, i -> confirmRestore(files[i], labels[i]) }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
+    }
+
+    private fun confirmRestore(file: DriveApi.CloudFile, label: String) {
+        AlertDialog.Builder(this)
+            .setMessage("$label\n\n이 파일로 이 기기 것을 바꿀까요? 지금 이 기기 파일은 .bak 으로 보관돼요.\n게임이 켜져 있으면 끄고 하세요.")
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                job = lifecycleScope.launch {
+                    setStatus("받는 중…")
+                    val msg = withContext(Dispatchers.IO) {
+                        try { newSync().restore(file) } catch (e: Exception) { "받기 실패: ${e.message ?: e.javaClass.simpleName}" }
+                    }
+                    setStatus(msg)
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     @EntryPoint

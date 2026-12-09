@@ -54,6 +54,32 @@ class CloudSync(
         var down = 0
         var conflicts = 0
         val errors = mutableListOf<String>()
+        val upNames = mutableListOf<String>()
+        val downNames = mutableListOf<String>()
+    }
+
+    /**
+     * 세이브 파일이 전부 0xFF 또는 0x00 이면 "아직 아무것도 저장 안 한 빈 세이브"로 봄.
+     * 새 기기에서 게임을 먼저 켜면 이런 빈 세이브가 생기는데, 이게 더 최근 파일이라고 클라우드의 진짜 세이브를 덮으면 안 됨.
+     */
+    private fun isBlank(uri: Uri): Boolean = try {
+        readUri(uri)?.use { input ->
+            val buf = ByteArray(64 * 1024)
+            var first = -1
+            var blank = true
+            while (blank) {
+                val r = input.read(buf)
+                if (r < 0) break
+                for (i in 0 until r) {
+                    val b = buf[i].toInt() and 0xFF
+                    if (first < 0) first = b
+                    if (b != first || (b != 0x00 && b != 0xFF)) { blank = false; break }
+                }
+            }
+            blank
+        } ?: false
+    } catch (e: Exception) {
+        false
     }
 
     private fun savNameFor(rom: Rom) = rom.fileName.replaceAfterLast('.', "sav", "${rom.fileName}.sav")
@@ -103,8 +129,9 @@ class CloudSync(
         createLocal: () -> Uri?,
         backupLocal: (ByteArray) -> Unit,
         c: Counter,
+        blankIsEmpty: Boolean = false,
     ) {
-        val localOk = local != null && local.length() > 0
+        val localOk = local != null && local.length() > 0 && !(blankIsEmpty && cloud != null && isBlank(local.uri))
         if (!localOk && cloud == null) return
         val key = "md5:$cloudName"
         val last = prefs.getString(key, null)
@@ -115,11 +142,13 @@ class CloudSync(
             api.upload(cloudName, local!!.length(), props, cloud?.id, { readUri(local.uri)!! })
             prefs.edit { putString(key, localMd5) }
             c.up++
+            c.upNames += cloudName.substringAfter('/')
         }
         fun download() {
             val data = api.downloadBytes(cloud!!.id)
-            if (localOk) {
-                readUri(local!!.uri)?.use { it.readBytes() }?.let(backupLocal)
+            if (local != null) {
+                // 빈 파일/빈 세이브는 보관할 필요 없음. 같은 이름 파일이 이미 있으면 새로 만들지 않고 그 파일에 씀 (새로 만들면 "이름 (1)"이 생김)
+                if (localOk) readUri(local.uri)?.use { it.readBytes() }?.let(backupLocal)
                 writeBytes(local.uri, data)
             } else {
                 val uri = createLocal() ?: error("파일을 만들 수 없음")
@@ -127,6 +156,7 @@ class CloudSync(
             }
             prefs.edit { putString(key, cloud.md5) }
             c.down++
+            c.downNames += cloudName.substringAfter('/')
         }
 
         when {
@@ -224,6 +254,7 @@ class CloudSync(
                         createLocal = { saveDir.createFile("application/octet-stream", savName)?.uri ?: saveDir.findFile(savName)?.uri },
                         backupLocal = { old -> (saveDir.findFile("$savName.bak") ?: saveDir.createFile("application/octet-stream", "$savName.bak"))?.let { writeBytes(it.uri, old) } },
                         c = c,
+                        blankIsEmpty = true,
                     )
                 }
             } catch (e: Exception) {
@@ -284,11 +315,64 @@ class CloudSync(
         prefs.edit { putLong(KEY_LAST_SYNC, System.currentTimeMillis()) }
         return buildString {
             append("동기화 끝! 올림 ${c.up}개, 받음 ${c.down}개")
+            if (c.downNames.isNotEmpty()) append("\n받은 것: " + c.downNames.take(5).joinToString(", ") + if (c.downNames.size > 5) " 외 ${c.downNames.size - 5}개" else "")
+            if (c.upNames.isNotEmpty()) append("\n올린 것: " + c.upNames.take(5).joinToString(", ") + if (c.upNames.size > 5) " 외 ${c.upNames.size - 5}개" else "")
             if (romsDownloaded > 0) append(", ROM 받음 ${romsDownloaded}개")
             if (romsUploaded > 0) append(", ROM 올림 ${romsUploaded}개")
             if (c.conflicts > 0) append("\n양쪽이 모두 바뀐 파일 ${c.conflicts}개는 더 최근 것으로 맞추고 옛것은 .bak 으로 보관했어요")
             if (c.errors.isNotEmpty()) append("\n\n문제가 난 항목:\n• " + c.errors.take(10).joinToString("\n• "))
         }
+    }
+
+    /** 클라우드에 있는 세이브 / 상태 저장 목록 (.bak 예전 것 포함). 백그라운드 스레드에서 호출 */
+    fun cloudSaves(): List<DriveApi.CloudFile> {
+        val token = silentToken(context) ?: error("구글 계정 연결이 필요해요")
+        val api = DriveApi { silentToken(context) ?: token }
+        return api.list()
+            .filter { it.name.startsWith("sav/") || it.name.startsWith("st/") }
+            .sortedWith(compareBy<DriveApi.CloudFile>({ !it.name.startsWith("sav/") }, { it.name.removeSuffix(".bak") }, { it.name.endsWith(".bak") }))
+    }
+
+    /**
+     * 클라우드 파일 하나를 골라 이 기기로 받기 (되돌리기용).
+     * 이 기기의 원래 파일은 .bak 으로 보관하고, 다음 동기화 때 받은 파일이 클라우드에도 올라가게 기록해 둠.
+     */
+    suspend fun restore(file: DriveApi.CloudFile): String = lock.withLock {
+        val token = silentToken(context) ?: return "구글 계정 연결이 필요해요 ([구글 계정 연결] 버튼)"
+        val api = DriveApi { silentToken(context) ?: token }
+        val mainName = file.name.removeSuffix(".bak")
+        val isSav = mainName.startsWith("sav/")
+        val fileName = mainName.substringAfter('/')
+        val roms = localRoms()
+        val hash = file.props["hash"].orEmpty()
+        val rom = roms.firstOrNull { if (isSav) savNameFor(it) == fileName else baseName(it) == fileName.substringBeforeLast('.') }
+            ?: roms.firstOrNull { hash.isNotEmpty() && it.retroAchievementsHash == hash }
+            ?: return "이 세이브에 맞는 게임이 이 기기 목록에 없어요. ROM을 먼저 받아 주세요"
+        val dir = dirDoc(if (isSav) settingsRepository.getSaveFileDirectory(rom) else settingsRepository.getSaveStateDirectory(rom))
+            ?: return "저장 폴더를 열 수 없어요"
+        val localName = if (isSav) savNameFor(rom) else "${baseName(rom)}.${fileName.substringAfterLast('.')}"
+        val data = api.downloadBytes(file.id)
+        val existing = dir.findFile(localName)
+        if (existing != null && existing.length() > 0) {
+            val old = readUri(existing.uri)?.use { it.readBytes() }
+            if (old != null) (dir.findFile("$localName.bak") ?: dir.createFile("application/octet-stream", "$localName.bak"))?.let { writeBytes(it.uri, old) }
+        }
+        val created: Uri? = when {
+            existing != null -> existing.uri
+            isSav -> dir.createFile("application/octet-stream", localName)?.uri
+            else -> {
+                val slot = localName.substringAfterLast(".ml").toIntOrNull() ?: return "상태 저장 칸 번호를 알 수 없어요"
+                saveStatesRepository.getRomSaveStateUri(rom, SaveStateSlot(slot, false, null, null))
+            }
+        }
+        val target = created ?: return "파일을 만들 수 없어요"
+        writeBytes(target, data)
+        // 마지막 동기화 기록 = 클라우드의 지금 파일. 그러면 다음 동기화가 "이 기기만 바뀜"으로 보고 받은 파일을 클라우드에도 올림
+        val cloudName = (if (isSav) "sav/" else "st/") + localName
+        val cloudMain = api.list().firstOrNull { it.name == cloudName }
+        prefs.edit { if (cloudMain?.md5 != null) putString("md5:$cloudName", cloudMain.md5) else remove("md5:$cloudName") }
+        return "${rom.name}: ${file.name.substringAfter('/')} 을(를) 받았어요" +
+            (if (existing != null && existing.length() > 0) "\n원래 이 기기 파일은 $localName.bak 으로 보관했어요" else "")
     }
 
     private suspend fun syncLibrary(api: DriveApi, cloud: List<DriveApi.CloudFile>, roms: List<Rom>, applyCloud: Boolean) {
