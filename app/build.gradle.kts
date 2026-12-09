@@ -162,6 +162,7 @@ dependencies {
     implementation(libs.picasso)
     implementation(libs.commons.compress)
     implementation(libs.xz)
+    implementation(libs.play.services.auth)
 
     "gitHubImplementation"(libs.retrofit)
     "gitHubImplementation"(libs.retrofit.converter.kotlinx)

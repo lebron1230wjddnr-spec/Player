@@ -310,6 +310,13 @@ private fun RomListTopBar(
                             }
                             DropdownMenuItem(onClick = {
                                 onOverflowMenuChange(false)
+                                // 개인 수정판: 구글 계정으로 이어하기
+                                dualLinkContext.startActivity(android.content.Intent(dualLinkContext, me.magnum.melonds.ui.cloudsync.CloudSyncActivity::class.java))
+                            }) {
+                                Text(stringResource(R.string.cloud_sync))
+                            }
+                            DropdownMenuItem(onClick = {
+                                onOverflowMenuChange(false)
                                 onRefresh()
                             }) {
                                 Text(stringResource(R.string.action_refresh_rom_list))

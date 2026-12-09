@@ -662,4 +662,5 @@
     <string name="dual_link">Two-device link</string>
     <string name="dual_link_host">Two-device link (send screen)</string>
     <string name="emulation_speed">Speed</string>
+    <string name="cloud_sync">Google account backup</string>
 </resources>

@@ -47,6 +47,12 @@ class RomListActivity : AppCompatActivity() {
     private val viewModel: RomListViewModel by viewModels()
     private val updatesViewModel: UpdatesViewModel by viewModels()
 
+    override fun onResume() {
+        super.onResume()
+        // 개인 수정판: 구글 계정 자동 동기화 (게임을 끄고 목록으로 돌아올 때)
+        me.magnum.melonds.ui.cloudsync.CloudSyncActivity.autoSync(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))

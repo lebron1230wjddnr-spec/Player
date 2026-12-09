@@ -38,6 +38,7 @@ work = "2.11.2"
 xz = "1.11"
 
 [libraries]
+play-services-auth = { module = "com.google.android.gms:play-services-auth", version = "22.0.0" }
 # Kotlin
 kotlin-coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
 kotlin-serialization = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization"}

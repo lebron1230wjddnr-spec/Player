@@ -78,6 +78,11 @@
             android:theme="@style/Theme.AppCompat.DayNight.DarkActionBar"
             android:exported="false" />
         <activity
+            android:name=".ui.cloudsync.CloudSyncActivity"
+            android:parentActivityName=".ui.romlist.RomListActivity"
+            android:theme="@style/Theme.AppCompat.DayNight.DarkActionBar"
+            android:exported="false" />
+        <activity
             android:name=".ui.duallink.RemoteScreenActivity"
             android:theme="@style/AppTheme"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation"
