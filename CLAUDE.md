@@ -98,6 +98,8 @@ git clone -b melonds --recurse-submodules https://github.com/lebron1230wjddnr-sp
      - 둘 다 바뀌었으면 더 최근 것을 쓰고, 진 쪽은 .bak으로 보관해요.
    - ROM 목록 화면의 `onResume`에서 자동 동기화가 돌아요. 세이브와 상태 저장만 맞추고, 1분에 한 번까지만 돌아요.
    - 사용자는 Google Cloud 콘솔에 Android OAuth 클라이언트를 등록해야 해요. 설정 방법은 `docs/구글계정-연결-설정방법.md`에 있어요.
+   - 2026-12-09에 등록을 마쳤어요. 프로젝트 `melonds-ko`에서 Drive API를 켰고, 동의 화면은 외부 / 테스트 중 상태예요. 테스트 사용자 1명을 넣었고, Android 클라이언트(`me.magnum.melonds.ko` + 위 SHA-1)를 만들었어요.
+     - 이 등록 전에는 앱에서 연결하면 코드 10이 나왔어요. 다른 계정으로 연결하려면 그 계정을 테스트 사용자로 추가해야 해요.
 8. **홈브루 세이브 칩 (언더테일 DS 한국어판)**
    - 문제: 언더테일 DS(`Undertale_DS_KO.nds`, 홈브루, 게임 코드 `####`)가 부팅 직후 "Error accessing savefile."로 멈춰요.
      - 이 게임은 DSi 모드면 `sd:/Undertale.sav` 파일에 저장하고, DS 모드면 게임카드의 8KB EEPROM 세이브 칩(SPI)에 저장해요.
