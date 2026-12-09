@@ -1,0 +1,15 @@
+diff --git a/src/NDSCart.cpp b/src/NDSCart.cpp
+--- a/src/NDSCart.cpp
++++ b/src/NDSCart.cpp
+@@ -2065,7 +2065,10 @@ void NDSCartSlot::AdvanceROMTransfer() noexcept
+ 
+ u32 NDSCartSlot::ReadROMData() noexcept
+ {
+-    if (ROMCnt & (1<<30)) return 0;
++    // melonds-ko: some homebrew (e.g. BlocksDS NitroFS card reads, ROMCNT=E97F3FFF)
++    // sets the WR bit on plain reads. Follow the direction the cart chose for this
++    // command, otherwise such a read never finishes and the game hangs.
++    if ((ROMCnt & (1<<30)) && TransferDir != 0) return 0;
+ 
+     if (ROMCnt & (1<<23))
+     {

@@ -111,7 +111,35 @@ git clone -b melonds --recurse-submodules https://github.com/lebron1230wjddnr-sp
    - 앱 쪽 (`MelonInstance::shouldDirectBoot`)
      - 홈브루는 "부팅 화면 보기"를 켜도 항상 펌웨어를 건너뛰고 바로 시작해요.
      - 이유: 홈브루는 암호화된 보안 영역이 없어서 실제 펌웨어로 부팅하면 실패할 수 있어요 [추측].
-   - 게임 데이터(`nitro:/`)는 따로 손대지 않았어요. 이 ROM의 NitroFS(BlocksDS 계열)는 argv가 없으면 카드 읽기 명령(0xB7)으로 읽고, melonDS가 이 명령을 지원해요.
+   - 게임 데이터(`nitro:/`)는 이 ROM의 NitroFS(BlocksDS 계열)가 argv가 없으면 카드 읽기 명령(0xB7)으로 읽어요. 이 읽기가 막혔던 문제는 9번이에요.
+9. **홈브루 카드 읽기 (언더테일 검은 화면)**
+   - 문제: 8번을 넣은 APK에서 언더테일이 검은 화면으로 멈췄어요(사용자 폰에서 확인).
+     - 이 ROM의 NitroFS 카드 읽기 코드(`0x0201A3E0`)는 ROMCTRL에 고정값 `0xE97F3FFF`를 써요. 여기에 비트 30(WR, 쓰기 방향)이 켜져 있어요.
+     - 원본 melonDS의 `NDSCartSlot::ReadROMData()`는 WR 비트가 켜져 있으면 0을 돌려주고 전송을 진행하지 않아요.
+     - 그래서 파일 이름 표(FNT, ROM `0x02DF8C00`)의 첫 8바이트를 영원히 기다리고, 화면은 검은색으로 멈춰요.
+   - 고친 내용 (`patches/melonDS-android-lib/0002-homebrew-card-read-wr-bit.patch`)
+     - WR 비트가 켜져 있어도 카드가 이 명령을 읽기로 처리했으면(`TransferDir == 0`) 데이터를 돌려줘요.
+     - 상용 게임은 이렇게 방향이 어긋나는 경우가 없어요. 어긋나면 예전에도 멈췄을 거라 다른 게임에는 영향이 없다고 봐요 [추측].
+   - PC에서 확인한 것 (`tools/headless-runner`, 아래 참고)
+     - 수정 전: 60초 동안 같은 FNT 섹터만 읽으며 멈춤(재현).
+     - 수정 후: 인트로("어느 날, 두 종족 사이에 전쟁이 일어났다.") → 타이틀 → 이름 입력 → 이름 확인 화면까지 진행.
+     - 세이브 칩: 상태 응답 0x00, 쓰고 다시 읽기, 쓰기 허용 없이 쓰면 무시, `.sav` 8192바이트 저장까지 확인.
+     - 게임 안 세이브 포인트에서 실제로 저장하는 것은 거기까지 가지 못해서 확인하지 못했어요.
+
+## PC에서 ROM 돌려 보기 (`tools/headless-runner`)
+- 화면 없이 melonDS 코어(패치 적용된 서브모듈)로 ROM을 돌리고, 화면을 BMP로 저장해요. 폰 없이 원인을 찾을 때 써요.
+- 준비: 서브모듈에 패치가 적용돼 있어야 해요(한 번 빌드했거나 `git -C melonDS-android-lib apply ../patches/melonDS-android-lib/0001-...patch` 등).
+- 빌드: 컴파일러로 PyPI의 `ziglang`(clang 포함)을 써요. 시스템에 설치하지 않아도 돼요.
+  ```
+  uv run --with ziglang python -I tools/headless-runner/build.py <출력폴더>
+  ```
+  - MSVC로는 코어가 빌드되지 않아요(GCC 문법).
+- 실행: `harness.exe <ROM> <sav> <프레임수> <화면저장폴더> [-q] [shot=N] [A@300-306 START@400-406 ...]`
+  - 환경 변수 `CARDTRACE=N`: N프레임까지 카드 레지스터와 ARM9 레지스터를 매 프레임 찍어요.
+  - `DUMPAT=주소 DUMPLEN=길이`: 마지막 프레임에 메모리(DTCM 포함)와 스택을 찍어요.
+  - `SPITEST=N`: N프레임에서 세이브 칩에 쓰기/읽기 시험을 하고 끝내요.
+- `bmp2png.py`로 BMP를 PNG로 바꿔요.
+- JIT 없이 인터프리터로 돌아요. 폰은 JIT를 쓰므로 JIT만의 문제는 여기서 안 보여요.
 
 ## 실기기에서 확인 안 된 것 (전부)
 지금까지는 CI 빌드만 통과했고, 실제 폰이나 태블릿에서는 한 번도 시험하지 못했어요. 사용자 폰에서 확인해야 할 것은 아래와 같아요. 시험용 게임은 포켓몬 화이트2(512MB)예요.
@@ -128,8 +156,9 @@ git clone -b melonds --recurse-submodules https://github.com/lebron1230wjddnr-sp
   - 새 기기에서 복원
   - .bak 보관
 - 언더테일 DS 한국어판
-  - 부팅되는지, 세이브하고 껐다 켰을 때 이어서 되는지
-  - PC에서는 수정한 `NDSCart.cpp`가 MSVC로 컴파일되는 것까지만 확인했어요(게임 실행은 못 했어요).
+  - 8번만 넣은 APK(ae6ddaa)는 폰에서 검은 화면 → 9번으로 고침.
+  - 9번 APK가 폰에서 부팅되는지, 세이브 포인트에서 저장하고 껐다 켰을 때 이어서 되는지
+  - PC(`tools/headless-runner`)에서는 이름 확인 화면까지 진행되는 것을 확인했어요.
 
 ## 남은 할 일 / 아이디어
 - 사용자 실기기 테스트 결과를 반영해서 버그 고치기
