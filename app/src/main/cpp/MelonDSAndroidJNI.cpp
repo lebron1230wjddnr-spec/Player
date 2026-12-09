@@ -1,3 +1,4 @@
+#include <cmath>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <jni.h>
@@ -50,6 +51,9 @@ int targetFps;
 float fastForwardSpeedMultiplier;
 bool limitFps = true;
 bool isFastForwardEnabled = false;
+// 개인 수정판: 기본 배속 (0.1 ~ 5.0). 빨리 감기를 끄고 있을 때 적용
+float baseSpeed = 1.0f;
+static int baseTargetFps() { int f = (int) lroundf(60.0f * baseSpeed); return f < 1 ? 1 : f; }
 
 jobject globalCameraManager;
 MelonDSAndroidCameraHandler* androidCameraHandler;
@@ -245,7 +249,7 @@ Java_me_magnum_melonds_MelonEmulator_startEmulation(JNIEnv* env, jobject thiz)
     stop = false;
     isThreadReallyPaused = false;
     limitFps = true;
-    targetFps = 60;
+    targetFps = baseTargetFps();
     isFastForwardEnabled = false;
 
     pthread_mutex_init(&emuThreadMutex, NULL);
@@ -521,7 +525,7 @@ Java_me_magnum_melonds_MelonEmulator_setFastForwardEnabled(JNIEnv* env, jobject 
         targetFps = 60 * fastForwardSpeedMultiplier;
     } else {
         limitFps = true;
-        targetFps = 60;
+        targetFps = baseTargetFps();
     }
 
     if (performanceHintSession != nullptr) {
@@ -535,6 +539,21 @@ Java_me_magnum_melonds_MelonEmulator_setFastForwardEnabled(JNIEnv* env, jobject 
         } else {
             performanceHintSession->updateTargetWorkDuration(FRAME_DURATION_60FPS_NS);
         }
+    }
+}
+
+// 기본 배속 바꾸기 (게임 중에도 바로 적용)
+JNIEXPORT void JNICALL
+Java_me_magnum_melonds_MelonEmulator_setEmulationSpeed(JNIEnv* env, jobject thiz, jfloat speed)
+{
+    if (speed < 0.1f) speed = 0.1f;
+    if (speed > 5.0f) speed = 5.0f;
+    baseSpeed = speed;
+    if (!isFastForwardEnabled) {
+        limitFps = true;
+        targetFps = baseTargetFps();
+        if (performanceHintSession != nullptr)
+            performanceHintSession->updateTargetWorkDuration(static_cast<int64_t>(FRAME_DURATION_60FPS_NS / baseSpeed));
     }
 }
 

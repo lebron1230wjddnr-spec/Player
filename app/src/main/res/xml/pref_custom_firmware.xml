@@ -19,6 +19,7 @@
 
     <ListPreference
             android:key="console_type"
+            app:isPreferenceVisible="false"
             android:title="@string/console_type"
             android:summary="%s"
             app:iconSpaceReserved="false"
@@ -34,6 +35,7 @@
 
     <me.magnum.melonds.ui.settings.preferences.BiosDirectoryPickerPreference
             android:key="dsi_bios_dir"
+            app:isPreferenceVisible="false"
             android:title="@string/dsi_bios_directory"
             app:iconSpaceReserved="false"
             app:consoleType="dsi" />

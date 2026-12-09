@@ -287,6 +287,8 @@ class EmulatorActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 개인 수정판: 저장해 둔 배속 적용
+        me.magnum.melonds.MelonEmulator.setEmulationSpeed(getSharedPreferences("emulation", MODE_PRIVATE).getFloat("speed", 1.0f))
         handler = Handler(mainLooper)
         lifecycleOwnerProvider.setCurrentLifecycleOwner(this)
         binding = ActivityEmulatorBinding.inflate(layoutInflater)
@@ -525,6 +527,7 @@ class EmulatorActivity : AppCompatActivity() {
                             showAchievementList.value = true
                         }
                         EmulatorUiEvent.ShowDualLinkDialog -> showDualLinkDialog()
+                        EmulatorUiEvent.ShowSpeedDialog -> showSpeedDialog()
                         EmulatorUiEvent.ShowPendingSubmissionsDialog -> {
                             activeOverlays.addActiveOverlay(EmulatorOverlay.PENDING_SUBMISSION_CONFIRM_EXIT)
                             showPendingSubmissionsDialog.value = true
@@ -1047,6 +1050,62 @@ class EmulatorActivity : AppCompatActivity() {
      * 두 기기 연결(화면 보내기): 이 기기가 본체가 되어 다른 기기에 위/아래 화면 하나를 보냄.
      * 다른 기기는 ROM 목록 ⋮ → 두 기기 연결 → 화면 받기.
      */
+    /** 배속: 0.1 단위로 0.1배 ~ 5.0배. 고른 값은 기억되고 다음 게임에도 적용 */
+    private fun showSpeedDialog() {
+        val prefs = getSharedPreferences("emulation", MODE_PRIVATE)
+        var tenths = Math.round(prefs.getFloat("speed", 1.0f) * 10).coerceIn(1, 50)
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val label = android.widget.TextView(this).apply {
+            textSize = 28f
+            gravity = android.view.Gravity.CENTER
+        }
+        fun apply(newTenths: Int) {
+            tenths = newTenths.coerceIn(1, 50)
+            val speed = tenths / 10f
+            label.text = String.format(java.util.Locale.US, "%.1f배", speed)
+            prefs.edit().putFloat("speed", speed).apply()
+            me.magnum.melonds.MelonEmulator.setEmulationSpeed(speed)
+        }
+        val seek = android.widget.SeekBar(this).apply {
+            max = 49                               // 0 → 0.1배, 49 → 5.0배
+            progress = tenths - 1
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: android.widget.SeekBar, p: Int, fromUser: Boolean) { if (fromUser) apply(p + 1) }
+                override fun onStartTrackingTouch(s: android.widget.SeekBar) {}
+                override fun onStopTrackingTouch(s: android.widget.SeekBar) {}
+            })
+        }
+        fun stepButton(text: String, onClick: () -> Unit) = android.widget.Button(this).apply {
+            this.text = text
+            isAllCaps = false
+            setOnClickListener { onClick(); seek.progress = tenths - 1 }
+        }
+        val steps = android.widget.LinearLayout(this).apply {
+            gravity = android.view.Gravity.CENTER
+            addView(stepButton("−0.1") { apply(tenths - 1) })
+            addView(stepButton("+0.1") { apply(tenths + 1) })
+        }
+        val presets = android.widget.LinearLayout(this).apply {
+            gravity = android.view.Gravity.CENTER
+            for (v in listOf(5, 10, 15, 20, 25)) addView(stepButton(String.format(java.util.Locale.US, "%.1f", v / 10f)) { apply(v) })
+        }
+        apply(tenths)
+        val content = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, 0)
+            addView(label); addView(seek); addView(steps); addView(presets)
+            addView(android.widget.TextView(context).apply {
+                text = "1.0배가 원래 속도예요. 1.0배가 아니면 소리가 끊기거나 빨라질 수 있어요. 빨리 감기 버튼을 누르는 동안에는 빨리 감기 속도가 우선이에요."
+                setPadding(0, pad / 2, 0, 0)
+            })
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.emulation_speed)
+            .setView(android.widget.ScrollView(this).apply { addView(content) })
+            .setPositiveButton(R.string.close, null)
+            .show()
+    }
+
     private fun showDualLinkDialog() {
         val host = me.magnum.melonds.ui.duallink.DualScreenHost
         if (!host.running) host.screenMode = getSharedPreferences("dual_link", MODE_PRIVATE).getInt("screen_mode", host.MODE_CLIENT)

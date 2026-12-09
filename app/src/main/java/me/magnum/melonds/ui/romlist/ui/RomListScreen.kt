@@ -280,14 +280,6 @@ private fun RomListTopBar(
                             ) {
                                 Text(stringResource(R.string.console_ds))
                             }
-                            DropdownMenuItem(
-                                onClick = {
-                                    showFirmwareMenu = false
-                                    onFirmwareBoot(ConsoleType.DSi)
-                                },
-                            ) {
-                                Text(stringResource(R.string.console_dsi))
-                            }
                         }
                     }
 
@@ -315,12 +307,6 @@ private fun RomListTopBar(
                                 dualLinkContext.startActivity(android.content.Intent(dualLinkContext, me.magnum.melonds.ui.duallink.DualLinkActivity::class.java))
                             }) {
                                 Text(stringResource(R.string.dual_link))
-                            }
-                            DropdownMenuItem(onClick = {
-                                onOverflowMenuChange(false)
-                                onNavigateToDsiWareManager()
-                            }) {
-                                Text(stringResource(R.string.dsiware_manager))
                             }
                             DropdownMenuItem(onClick = {
                                 onOverflowMenuChange(false)

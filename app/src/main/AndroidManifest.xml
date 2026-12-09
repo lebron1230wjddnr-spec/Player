@@ -124,6 +124,7 @@
         </activity>
         <activity
             android:name=".ui.shortcutsetup.DSiFirmwareShortcutSetupActivity"
+            android:enabled="false"
             android:label="DSi Firmware"
             android:icon="@mipmap/ic_platform_dsi"
             android:exported="true" >

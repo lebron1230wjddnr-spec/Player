@@ -220,8 +220,8 @@ class SharedPreferencesSettingsRepository(
         return SizeUnit.MB(128) * 2.toDouble().pow(cacheSizeStepPreference).toLong()
     }
     override fun getDefaultConsoleType(): ConsoleType {
-        val consoleTypePreference = preferences.getString("console_type", "ds")!!
-        return enumValueOfIgnoreCase(consoleTypePreference)
+        // 개인 수정판: DSi 기능 제거 → 항상 DS
+        return ConsoleType.DS
     }
 
     override fun getFirmwareConfiguration(): FirmwareConfiguration {

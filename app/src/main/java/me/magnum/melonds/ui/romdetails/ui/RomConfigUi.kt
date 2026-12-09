@@ -113,17 +113,7 @@ private fun Content(
             },
         )
 
-        val consoleOptions = stringArrayResource(id = R.array.game_runtime_console_type_options)
-        SingleChoiceItem(
-            name = stringResource(id = R.string.label_rom_config_console),
-            value = consoleOptions[romConfig.runtimeConsoleType.ordinal],
-            items = consoleOptions.toList(),
-            selectedItemIndex = romConfig.runtimeConsoleType.ordinal,
-            onItemSelected = {
-                onConfigUpdate(RomConfigUpdateEvent.RuntimeConsoleUpdate(RuntimeConsoleType.entries[it]))
-            },
-            enabled = !rom.isDsiWareTitle,
-        )
+        // 개인 수정판: 부팅 시스템(DS/DSi) 선택 제거 — 항상 DS
 
         val micSourceOptions = stringArrayResource(id = R.array.game_runtime_mic_source_options)
         SingleChoiceItem(

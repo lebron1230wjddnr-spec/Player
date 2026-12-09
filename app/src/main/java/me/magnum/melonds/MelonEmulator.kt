@@ -133,6 +133,9 @@ object MelonEmulator {
 
     external fun setFastForwardEnabled(enabled: Boolean)
 
+    /** 개인 수정판: 기본 배속 (0.1 ~ 5.0, 1.0 = 원래 속도) */
+    external fun setEmulationSpeed(speed: Float)
+
     external fun setMicrophoneEnabled(enabled: Boolean)
 
     external fun updateEmulatorConfiguration(emulatorConfiguration: EmulatorConfiguration)

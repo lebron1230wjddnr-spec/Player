@@ -48,6 +48,7 @@
 
     <ListPreference
             android:key="dsi_camera_source"
+            app:isPreferenceVisible="false"
             android:title="@string/dsi_camera_source"
             android:summary="%s"
             app:iconSpaceReserved="false"
@@ -57,6 +58,7 @@
 
     <me.magnum.melonds.ui.settings.preferences.StoragePickerPreference
             android:key="dsi_camera_static_image"
+            app:isPreferenceVisible="false"
             android:title="@string/dsi_camera_image"
             android:dependency="dsi_camera_source"
             app:iconSpaceReserved="false"

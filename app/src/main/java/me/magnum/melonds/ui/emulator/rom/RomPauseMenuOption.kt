@@ -10,6 +10,7 @@ enum class RomPauseMenuOption(override val textResource: Int) : PauseMenuOption 
     REWIND(R.string.rewind),
     CHEATS(R.string.cheats),
     DUAL_LINK(R.string.dual_link_host),
+    SPEED(R.string.emulation_speed),
     VIEW_ACHIEVEMENTS(R.string.achievements),
     RESET(R.string.reset),
     EXIT(R.string.exit)
